@@ -17,6 +17,7 @@ import (
 func RunMigrations(pool *pgxpool.Pool) error {
 	driverName := "pgx"
 	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close()
 
 	sourceDriver, err := iofs.New(migrations.FS, ".")
 	if err != nil {
@@ -37,6 +38,7 @@ func RunMigrations(pool *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize migrate instance: %w", err)
 	}
+	defer m.Close()
 
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("migration up failed: %w", err)

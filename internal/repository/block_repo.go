@@ -1,0 +1,247 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"cadence/internal/models"
+)
+
+type BlockRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewBlockRepository(pool *pgxpool.Pool) *BlockRepository {
+	return &BlockRepository{pool: pool}
+}
+
+// GetDebtCount returns the total number of unresolved past blocks (debt).
+// Defined as: end_at in the past AND status = 'planned'.
+func (r *BlockRepository) GetDebtCount(ctx context.Context, asOf time.Time) (int, error) {
+	query := `
+		SELECT COUNT(*)
+		FROM blocks
+		WHERE status = $1 AND end_at < $2
+	`
+	var count int
+	err := r.pool.QueryRow(ctx, query, models.StatusPlanned, asOf.UTC()).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count debt blocks: %w", err)
+	}
+	return count, nil
+}
+
+// GetDebtBlocks returns unresolved past blocks with category info.
+func (r *BlockRepository) GetDebtBlocks(ctx context.Context, asOf time.Time) ([]models.Block, error) {
+	query := `
+		SELECT b.id, b.title, b.category_id, c.name, c.color,
+		       b.start_at, b.end_at, b.status, b.skip_reason,
+		       b.move_count, b.note, b.template_id, b.created_at, b.updated_at
+		FROM blocks b
+		LEFT JOIN categories c ON b.category_id = c.id
+		WHERE b.status = $1 AND b.end_at < $2
+		ORDER BY b.start_at ASC
+	`
+	rows, err := r.pool.Query(ctx, query, models.StatusPlanned, asOf.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("failed to query debt blocks: %w", err)
+	}
+	defer rows.Close()
+
+	return scanBlocks(rows)
+}
+
+// ListByRange retrieves blocks whose start_at falls between startUTC and endUTC.
+func (r *BlockRepository) ListByRange(ctx context.Context, startUTC, endUTC time.Time) ([]models.Block, error) {
+	query := `
+		SELECT b.id, b.title, b.category_id, c.name, c.color,
+		       b.start_at, b.end_at, b.status, b.skip_reason,
+		       b.move_count, b.note, b.template_id, b.created_at, b.updated_at
+		FROM blocks b
+		LEFT JOIN categories c ON b.category_id = c.id
+		WHERE b.start_at >= $1 AND b.start_at < $2
+		ORDER BY b.start_at ASC
+	`
+	rows, err := r.pool.Query(ctx, query, startUTC.UTC(), endUTC.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("failed to query blocks by range: %w", err)
+	}
+	defer rows.Close()
+
+	return scanBlocks(rows)
+}
+
+// GetByID retrieves a single block by ID with category info.
+func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block, error) {
+	query := `
+		SELECT b.id, b.title, b.category_id, c.name, c.color,
+		       b.start_at, b.end_at, b.status, b.skip_reason,
+		       b.move_count, b.note, b.template_id, b.created_at, b.updated_at
+		FROM blocks b
+		LEFT JOIN categories c ON b.category_id = c.id
+		WHERE b.id = $1
+	`
+	var b models.Block
+	err := r.pool.QueryRow(ctx, query, id).Scan(
+		&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
+		&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
+		&b.MoveCount, &b.Note, &b.TemplateID, &b.CreatedAt, &b.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get block: %w", err)
+	}
+	b.Warnings = b.CheckDurationWarnings()
+	return &b, nil
+}
+
+// Create inserts a new block.
+func (r *BlockRepository) Create(ctx context.Context, b *models.Block) error {
+	now := time.Now().UTC()
+	query := `
+		INSERT INTO blocks (
+			title, category_id, start_at, end_at, status,
+			skip_reason, move_count, note, template_id, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+		RETURNING id, created_at, updated_at
+	`
+	err := r.pool.QueryRow(
+		ctx, query,
+		b.Title, b.CategoryID, b.StartAt.UTC(), b.EndAt.UTC(), b.Status,
+		b.SkipReason, b.MoveCount, b.Note, b.TemplateID, now,
+	).Scan(&b.ID, &b.CreatedAt, &b.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("failed to insert block: %w", err)
+	}
+
+	b.Warnings = b.CheckDurationWarnings()
+	return nil
+}
+
+// Update modifies block details.
+func (r *BlockRepository) Update(ctx context.Context, b *models.Block) error {
+	now := time.Now().UTC()
+	query := `
+		UPDATE blocks
+		SET title = $1, category_id = $2, start_at = $3, end_at = $4,
+		    status = $5, skip_reason = $6, note = $7, updated_at = $8
+		WHERE id = $9
+		RETURNING updated_at
+	`
+	err := r.pool.QueryRow(
+		ctx, query,
+		b.Title, b.CategoryID, b.StartAt.UTC(), b.EndAt.UTC(),
+		b.Status, b.SkipReason, b.Note, now, b.ID,
+	).Scan(&b.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("failed to update block: %w", err)
+	}
+	b.Warnings = b.CheckDurationWarnings()
+	return nil
+}
+
+// UpdateStatus sets the block's status and skip_reason.
+func (r *BlockRepository) UpdateStatus(ctx context.Context, id int64, status string, skipReason *string) (*models.Block, error) {
+	if !models.ValidStatuses[status] {
+		return nil, fmt.Errorf("%w: %s", models.ErrInvalidStatus, status)
+	}
+	if status == models.StatusSkipped {
+		if skipReason == nil || !models.ValidSkipReasons[*skipReason] {
+			return nil, errors.New("a valid skip_reason is required when marking a block as skipped")
+		}
+	} else {
+		skipReason = nil
+	}
+
+	now := time.Now().UTC()
+	query := `
+		UPDATE blocks
+		SET status = $1, skip_reason = $2, updated_at = $3
+		WHERE id = $4
+		RETURNING id
+	`
+	var updatedID int64
+	err := r.pool.QueryRow(ctx, query, status, skipReason, now, id).Scan(&updatedID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to update status: %w", err)
+	}
+
+	return r.GetByID(ctx, id)
+}
+
+// Move moves a block to a new time slot and increments move_count.
+// Fails if block has already been moved 2 times (on the 3rd attempt).
+func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd time.Time) (*models.Block, error) {
+	current, err := r.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := current.AttemptMove(newStart, newEnd); err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	query := `
+		UPDATE blocks
+		SET start_at = $1, end_at = $2, move_count = $3, status = $4, skip_reason = NULL, updated_at = $5
+		WHERE id = $6
+		RETURNING updated_at
+	`
+	err = r.pool.QueryRow(ctx, query, current.StartAt, current.EndAt, current.MoveCount, current.Status, now, id).Scan(&current.UpdatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update moved block: %w", err)
+	}
+
+	return current, nil
+}
+
+// Delete removes a block by ID.
+func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
+	query := `DELETE FROM blocks WHERE id = $1`
+	cmdTag, err := r.pool.Exec(ctx, query, id)
+	if err != nil {
+		return fmt.Errorf("failed to delete block: %w", err)
+	}
+	if cmdTag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func scanBlocks(rows pgx.Rows) ([]models.Block, error) {
+	var blocks []models.Block
+	for rows.Next() {
+		var b models.Block
+		err := rows.Scan(
+			&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
+			&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
+			&b.MoveCount, &b.Note, &b.TemplateID, &b.CreatedAt, &b.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan block row: %w", err)
+		}
+		b.Warnings = b.CheckDurationWarnings()
+		blocks = append(blocks, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("row error reading blocks: %w", err)
+	}
+	if blocks == nil {
+		blocks = []models.Block{}
+	}
+	return blocks, nil
+}
