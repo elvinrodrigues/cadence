@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"cadence/internal/models"
+	"cadence/internal/timezone"
 )
 
 type HabitRepository struct {
@@ -126,15 +127,28 @@ func (r *HabitRepository) Activate(ctx context.Context, id int64) error {
 }
 
 // SetDone idempotently sets a habit's completion status for a local date string (YYYY-MM-DD).
+// Rejects future dates and dates before the habit's created date in Asia/Kolkata IST.
 func (r *HabitRepository) SetDone(ctx context.Context, habitID int64, dateStr string, done bool) error {
-	// Verify habit exists
-	var exists bool
-	err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM habits WHERE id = $1)", habitID).Scan(&exists)
-	if err != nil || !exists {
-		return ErrNotFound
+	var createdAt time.Time
+	err := r.pool.QueryRow(ctx, "SELECT created_at FROM habits WHERE id = $1", habitID).Scan(&createdAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("failed to query habit: %w", err)
 	}
 
 	now := time.Now().UTC()
+	todayIST := timezone.FormatInKolkata(now, "2006-01-02")
+	if dateStr > todayIST {
+		return models.ErrHabitFutureDate
+	}
+
+	createdDateIST := timezone.FormatInKolkata(createdAt, "2006-01-02")
+	if dateStr < createdDateIST {
+		return models.ErrHabitDateBeforeCreation
+	}
+
 	query := `
 		INSERT INTO habit_logs (habit_id, date, done, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $4)

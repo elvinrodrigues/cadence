@@ -47,6 +47,32 @@ func TestHabitEndpoints(t *testing.T) {
 
 	// 2. Explicit Set Done (PUT /api/habits/{id}/done)
 	todayStr := timezone.FormatInKolkata(time.Now().UTC(), "2006-01-02")
+	tomorrowStr := timezone.FormatInKolkata(time.Now().UTC().AddDate(0, 0, 1), "2006-01-02")
+	yesterdayStr := timezone.FormatInKolkata(time.Now().UTC().AddDate(0, 0, -1), "2006-01-02")
+
+	// 2a. Reject future dates (400)
+	futureBody := []byte(fmt.Sprintf(`{"date": "%s", "done": true}`, tomorrowStr))
+	reqFuture := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(futureBody))
+	reqFuture.SetPathValue("id", fmt.Sprintf("%d", created.ID))
+	reqFuture.Header.Set("Content-Type", "application/json")
+	rrFuture := httptest.NewRecorder()
+	handler.SetDone(rrFuture, reqFuture)
+	if rrFuture.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for future date, got %d: %s", rrFuture.Code, rrFuture.Body.String())
+	}
+
+	// 2b. Reject dates before created date in IST (400)
+	pastBody := []byte(fmt.Sprintf(`{"date": "%s", "done": true}`, yesterdayStr))
+	reqPast := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(pastBody))
+	reqPast.SetPathValue("id", fmt.Sprintf("%d", created.ID))
+	reqPast.Header.Set("Content-Type", "application/json")
+	rrPast := httptest.NewRecorder()
+	handler.SetDone(rrPast, reqPast)
+	if rrPast.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for date before creation, got %d: %s", rrPast.Code, rrPast.Body.String())
+	}
+
+	// 2c. Valid today set done
 	setDoneBody := []byte(fmt.Sprintf(`{"date": "%s", "done": true}`, todayStr))
 
 	reqDone := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(setDoneBody))

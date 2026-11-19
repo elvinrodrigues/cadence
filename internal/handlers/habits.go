@@ -118,6 +118,10 @@ func (h *HabitHandler) SetDone(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "habit not found"})
 			return
 		}
+		if errors.Is(err, models.ErrHabitFutureDate) || errors.Is(err, models.ErrHabitDateBeforeCreation) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update habit completion"})
 		return
 	}

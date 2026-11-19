@@ -20,6 +20,8 @@ const (
 var (
 	ErrMaxActiveHabitsExceeded = errors.New("maximum 5 active habits allowed; deactivate one before adding or reactivating")
 	ErrHabitNotFound           = errors.New("habit not found")
+	ErrHabitFutureDate         = errors.New("cannot mark habit for a future date")
+	ErrHabitDateBeforeCreation = errors.New("cannot mark habit for a date before its creation")
 )
 
 type Habit struct {

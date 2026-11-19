@@ -10,6 +10,7 @@ import (
 
 	"cadence/internal/models"
 	"cadence/internal/repository"
+	"cadence/internal/timezone"
 )
 
 func TestMaxActiveHabitsAndConcurrentCreate(t *testing.T) {
@@ -143,9 +144,23 @@ func TestHabitSetDoneIdempotencyAndStreaks(t *testing.T) {
 		t.Fatalf("failed creating habit: %v", err)
 	}
 
-	today := time.Now().Format("2006-01-02")
+	today := timezone.FormatInKolkata(time.Now().UTC(), "2006-01-02")
+	tomorrow := timezone.FormatInKolkata(time.Now().UTC().AddDate(0, 0, 1), "2006-01-02")
+	yesterday := timezone.FormatInKolkata(time.Now().UTC().AddDate(0, 0, -1), "2006-01-02")
 
-	// 1. Double submit SetDone(true) -> must be idempotent
+	// 1. Reject future dates
+	err = repo.SetDone(ctx, h.ID, tomorrow, true)
+	if !errors.Is(err, models.ErrHabitFutureDate) {
+		t.Fatalf("expected ErrHabitFutureDate for tomorrow, got: %v", err)
+	}
+
+	// 2. Reject dates before created date in IST
+	err = repo.SetDone(ctx, h.ID, yesterday, true)
+	if !errors.Is(err, models.ErrHabitDateBeforeCreation) {
+		t.Fatalf("expected ErrHabitDateBeforeCreation for yesterday, got: %v", err)
+	}
+
+	// 3. Double submit SetDone(true) -> must be idempotent
 	if err := repo.SetDone(ctx, h.ID, today, true); err != nil {
 		t.Fatalf("first SetDone failed: %v", err)
 	}
