@@ -35,7 +35,7 @@ func (r *HabitRepository) Create(ctx context.Context, name string) (*models.Habi
 	defer tx.Rollback(ctx)
 
 	// Acquire advisory transaction lock to serialize active habit count
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", models.HabitLockKey); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", models.HabitMaxActiveAdvisoryLockID); err != nil {
 		return nil, fmt.Errorf("failed to acquire habit lock: %w", err)
 	}
 
@@ -90,7 +90,7 @@ func (r *HabitRepository) Activate(ctx context.Context, id int64) error {
 	}
 	defer tx.Rollback(ctx)
 
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", models.HabitLockKey); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", models.HabitMaxActiveAdvisoryLockID); err != nil {
 		return fmt.Errorf("failed to acquire habit lock: %w", err)
 	}
 

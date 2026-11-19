@@ -8,7 +8,11 @@ import (
 
 const (
 	MaxActiveHabits = 5
-	HabitLockKey    = 8847291 // Constant advisory lock ID for habit count serialization
+	// HabitMaxActiveAdvisoryLockID is the dedicated 64-bit PostgreSQL transaction advisory
+	// lock identifier (pg_advisory_xact_lock) used to serialize active habit count validation
+	// across concurrent create and reactivation requests, ensuring MaxActiveHabits (5) is never exceeded.
+	HabitMaxActiveAdvisoryLockID int64 = 8847291
+	HabitLockKey                       = HabitMaxActiveAdvisoryLockID
 )
 
 var (

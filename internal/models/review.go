@@ -12,6 +12,9 @@ type DailyReview struct {
 	Rating          int       `json:"rating"` // 1 - 5
 	Wins            string    `json:"wins"`
 	Misses          string    `json:"misses"`
+	// CountUnresolved is purely informational (for user reflection and audit history).
+	// It is NOT used for scoring; accountability scores are computed dynamically from
+	// blocks at read time.
 	CountUnresolved int       `json:"count_unresolved"`
 	ClosedAt        time.Time `json:"closed_at"`
 	CreatedAt       time.Time `json:"created_at"`
