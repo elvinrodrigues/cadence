@@ -21,6 +21,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      network: host
     container_name: cadence-app
     restart: unless-stopped
     depends_on:
