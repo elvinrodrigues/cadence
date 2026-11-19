@@ -214,22 +214,25 @@ export function showSkipReasonModal({ block, onConfirm }) {
   });
 }
 
-// 3. Move Block Modal (Enforces Move Limits)
+// 3. Move Block Modal (Enforces Move Limits with 24h Grace Window)
 export function showMoveModal({ block, defaultDate, onMove, onDrop }) {
   const moveCount = block.move_count || 0;
-  const isAtLimit = moveCount >= 2;
+  const now = Date.now();
+  const startTime = new Date(block.start_at).getTime();
+  const isWithin24h = now >= (startTime - 24 * 3600 * 1000);
+  const isAtLimit = isWithin24h && moveCount >= 2;
 
   let contentHTML = '';
 
   if (isAtLimit) {
-    // 3rd attempt: Forced drop or shrink
+    // 3rd attempt within 24h: Forced drop or shrink
     contentHTML = `
       <div class="modal-header">
         <h3 class="modal-title">Move Limit Reached</h3>
         <button class="btn-icon" id="modal-close-btn">&times;</button>
       </div>
       <div class="error-box">
-        ⛔ <strong>Hard Rule:</strong> This block has already been moved <strong>${moveCount} times</strong>. Moving it again fosters false planning.
+        ⛔ <strong>Hard Rule:</strong> This block starts within 24 hours and has already been moved <strong>${moveCount} times</strong>. Moving it again fosters false planning.
       </div>
       <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 20px;">
         You must either <strong>drop</strong> this block or <strong>shrink</strong> it into today's remaining time.
@@ -245,14 +248,27 @@ export function showMoveModal({ block, defaultDate, onMove, onDrop }) {
     const curStart = formatTimeKolkata(block.start_at);
     const curEnd = formatTimeKolkata(block.end_at);
 
+    let infoNote = '';
+    if (!isWithin24h) {
+      infoNote = `
+        <div style="font-size: 0.78rem; color: #93c5fd; background: rgba(59, 130, 246, 0.12); padding: 6px 10px; border-radius: var(--radius-sm); margin-bottom: 12px;">
+          ✨ <strong>Early Reschedule:</strong> Rescheduling >24h in advance is free and does not count towards the 2-move limit.
+        </div>
+      `;
+    } else {
+      infoNote = `
+        <div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 14px;">
+          Rescheduling <strong>${block.title}</strong> (Move ${moveCount + 1} of 2 permitted within 24h).
+        </div>
+      `;
+    }
+
     contentHTML = `
       <div class="modal-header">
         <h3 class="modal-title">Reschedule Block</h3>
         <button class="btn-icon" id="modal-close-btn">&times;</button>
       </div>
-      <div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 14px;">
-        Rescheduling <strong>${block.title}</strong> (Move ${moveCount + 1} of 2 permitted).
-      </div>
+      ${infoNote}
       <form id="move-block-form">
         <div class="form-group">
           <label class="form-label" for="move-date">Date (IST)</label>
@@ -306,6 +322,196 @@ export function showMoveModal({ block, defaultDate, onMove, onDrop }) {
         closeModal();
       };
     }
+  });
+}
+
+// 5. Template Management Modals
+export function showManageTemplatesModal({ templates, categories, onAdd, onToggle, onDelete, onApply }) {
+  const weekdayNames = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  const items = templates.map((t) => {
+    const daysStr = (t.weekdays || []).map((d) => weekdayNames[d] || d).join(', ');
+    return `
+      <div class="template-item ${!t.active ? 'is-inactive' : ''}" data-id="${t.id}">
+        <div>
+          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
+            <span class="cat-dot" style="background-color: ${t.category_color || '#6366f1'}"></span>
+            <strong>${t.title}</strong>
+          </div>
+          <div style="font-size: 0.75rem; color: var(--text-secondary);">
+            ${daysStr} • ${t.start_time}–${t.end_time}
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button class="action-btn" data-action="toggle" data-id="${t.id}" style="padding: 4px 8px; font-size: 0.72rem;">
+            ${t.active ? 'Active' : 'Paused'}
+          </button>
+          <button class="btn-icon" data-action="delete" data-id="${t.id}" title="Delete template" style="color: #fca5a5;">
+            🗑
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const html = `
+    <div class="modal-header">
+      <h3 class="modal-title">Recurring Templates</h3>
+      <button class="btn-icon" id="modal-close-btn">&times;</button>
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+      <span style="font-size: 0.8rem; color: var(--text-secondary);">Auto-generate blocks for upcoming weeks</span>
+      <button class="btn-primary" id="btn-add-template-modal" style="padding: 4px 10px; font-size: 0.75rem;">
+        + New Template
+      </button>
+    </div>
+    <div style="max-height: 50vh; overflow-y: auto; margin-bottom: 16px;">
+      ${items || '<div class="empty-desc">No templates yet. Create one to automate your weekly schedule!</div>'}
+    </div>
+    <div style="display: flex; gap: 10px;">
+      <button type="button" class="action-btn" id="modal-cancel-btn" style="flex: 1;">Close</button>
+      <button type="button" class="btn-primary" id="btn-apply-templates-now" style="flex: 2; justify-content: center;">
+        ⚡ Apply to This Week
+      </button>
+    </div>
+  `;
+
+  openModal(html, (content) => {
+    content.querySelector('#modal-close-btn').onclick = closeModal;
+    content.querySelector('#modal-cancel-btn').onclick = closeModal;
+
+    content.querySelector('#btn-add-template-modal').onclick = () => {
+      closeModal();
+      if (onAdd) onAdd();
+    };
+
+    content.querySelector('#btn-apply-templates-now').onclick = () => {
+      closeModal();
+      if (onApply) onApply();
+    };
+
+    content.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = parseInt(btn.dataset.id, 10);
+        const action = btn.dataset.action;
+        const tmpl = templates.find((x) => x.id === id);
+
+        if (action === 'toggle' && onToggle) {
+          onToggle(tmpl);
+        } else if (action === 'delete' && onDelete) {
+          if (confirm(`Delete template "${tmpl.title}"? Future planned blocks will be removed; past and done blocks will be kept.`)) {
+            onDelete(tmpl);
+          }
+        }
+      };
+    });
+  });
+}
+
+// 6. Create Template Modal
+export function showCreateTemplateModal({ categories, onSubmit }) {
+  const categoryChips = categories.map((cat, idx) => `
+    <input type="radio" id="tmpl-cat-${cat.id}" name="category_id" value="${cat.id}" class="chip-radio" ${idx === 0 ? 'checked' : ''}>
+    <label for="tmpl-cat-${cat.id}" class="chip-label">
+      <span class="cat-dot" style="background-color: ${cat.color}"></span>
+      ${cat.name}
+    </label>
+  `).join('');
+
+  const weekdaysList = [
+    { day: 1, label: 'Mon' },
+    { day: 2, label: 'Tue' },
+    { day: 3, label: 'Wed' },
+    { day: 4, label: 'Thu' },
+    { day: 5, label: 'Fri' },
+    { day: 6, label: 'Sat' },
+    { day: 7, label: 'Sun' },
+  ];
+
+  const weekdayPills = weekdaysList.map((w) => `
+    <input type="checkbox" id="wday-${w.day}" name="weekday" value="${w.day}" class="weekday-pill-input" checked>
+    <label for="wday-${w.day}" class="weekday-pill-label">${w.label}</label>
+  `).join('');
+
+  const html = `
+    <div class="modal-header">
+      <h3 class="modal-title">New Recurring Template</h3>
+      <button class="btn-icon" id="modal-close-btn">&times;</button>
+    </div>
+    <form id="create-template-form">
+      <div class="form-group">
+        <label class="form-label" for="tmpl-title">Title</label>
+        <input type="text" id="tmpl-title" class="form-input" placeholder="e.g. Deep Work: Projects" required autofocus>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Category</label>
+        <div class="category-chips">
+          ${categoryChips}
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Repeat on Weekdays (1=Mon..7=Sun)</label>
+        <div class="weekday-selector">
+          ${weekdayPills}
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="tmpl-start">Start Time (IST)</label>
+          <input type="time" id="tmpl-start" class="form-input" value="09:00" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="tmpl-end">End Time (IST)</label>
+          <input type="time" id="tmpl-end" class="form-input" value="10:30" required>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="button" class="action-btn" id="modal-cancel-btn" style="flex: 1;">Cancel</button>
+        <button type="submit" class="btn-primary" style="flex: 2; justify-content: center;">Save Template</button>
+      </div>
+    </form>
+  `;
+
+  openModal(html, (content) => {
+    content.querySelector('#modal-close-btn').onclick = closeModal;
+    content.querySelector('#modal-cancel-btn').onclick = closeModal;
+
+    content.querySelector('#create-template-form').onsubmit = (e) => {
+      e.preventDefault();
+      const title = content.querySelector('#tmpl-title').value.trim();
+      const catEl = content.querySelector('input[name="category_id"]:checked');
+      const categoryId = catEl ? parseInt(catEl.value, 10) : null;
+
+      const checkedDays = Array.from(content.querySelectorAll('input[name="weekday"]:checked'))
+        .map((el) => parseInt(el.value, 10));
+
+      if (checkedDays.length === 0) {
+        showToast('Select at least one weekday', 'error');
+        return;
+      }
+
+      const startTime = content.querySelector('#tmpl-start').value;
+      const endTime = content.querySelector('#tmpl-end').value;
+
+      if (endTime <= startTime) {
+        showToast('End time must be after start time', 'error');
+        return;
+      }
+
+      onSubmit({
+        title,
+        category_id: categoryId,
+        weekdays: checkedDays,
+        start_time: startTime,
+        end_time: endTime,
+        active: true,
+      });
+      closeModal();
+    };
   });
 }
 

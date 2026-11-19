@@ -62,31 +62,83 @@
 
     <!-- Authenticated Main View -->
     <section id="main-view" style="display: none;">
-      <div class="view-header">
-        <div class="view-heading">
-          Today's Timeline
+      
+      <!-- 1. Today View -->
+      <div id="today-view" class="sub-view">
+        <div class="view-header">
+          <div class="view-heading">
+            Today's Timeline
+          </div>
+          <button id="add-block-btn" class="btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            Plan Block
+          </button>
         </div>
-        <button id="add-block-btn" class="btn-primary">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-          Plan Block
-        </button>
+
+        <!-- Empty State -->
+        <div id="empty-state" class="empty-state" style="display: none;">
+          <div class="empty-icon">⏳</div>
+          <h3 class="empty-title">No Blocks Planned For Today</h3>
+          <p class="empty-desc">Intentional time blocking is the foundation of focused output. Plan your first 45–120 min block!</p>
+          <button onclick="document.getElementById('add-block-btn').click()" class="btn-primary" style="display: inline-flex;">
+            + Plan First Block
+          </button>
+        </div>
+
+        <!-- Chronological Blocks Timeline -->
+        <div id="timeline-container" class="timeline"></div>
       </div>
 
-      <!-- Empty State -->
-      <div id="empty-state" class="empty-state" style="display: none;">
-        <div class="empty-icon">⏳</div>
-        <h3 class="empty-title">No Blocks Planned For Today</h3>
-        <p class="empty-desc">Intentional time blocking is the foundation of focused output. Plan your first 45–120 min block!</p>
-        <button onclick="document.getElementById('add-block-btn').click()" class="btn-primary" style="display: inline-flex;">
-          + Plan First Block
-        </button>
+      <!-- 2. Week View -->
+      <div id="week-view" class="sub-view" style="display: none;">
+        <div class="view-header">
+          <div class="view-heading">
+            Week Planning
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button id="week-templates-btn" class="action-btn" style="padding: 6px 10px;">
+              ⚡ Templates
+            </button>
+            <button id="week-add-block-btn" class="btn-primary" style="padding: 6px 12px;">
+              + Block
+            </button>
+          </div>
+        </div>
+
+        <!-- Week Nav Bar -->
+        <div class="week-nav-bar">
+          <div class="week-nav-controls">
+            <button id="week-prev-btn" class="btn-icon">◀</button>
+            <span id="week-range-label" class="week-label">Week of --</span>
+            <button id="week-next-btn" class="btn-icon">▶</button>
+          </div>
+          <button id="week-today-btn" class="action-btn" style="font-size: 0.75rem; padding: 4px 8px;">
+            This Week
+          </button>
+        </div>
+
+        <!-- 7-Day Grid Container -->
+        <div id="week-grid-container" class="week-grid"></div>
       </div>
 
-      <!-- Chronological Blocks Timeline -->
-      <div id="timeline-container" class="timeline"></div>
+      <!-- 3. Upcoming 14-Day View -->
+      <div id="upcoming-view" class="sub-view" style="display: none;">
+        <div class="view-header">
+          <div class="view-heading">
+            Next 14 Days
+          </div>
+          <button id="upcoming-add-block-btn" class="btn-primary">
+            + Plan Block
+          </button>
+        </div>
+
+        <div id="upcoming-debt-banner" class="error-box" style="display: none; margin-bottom: 16px;"></div>
+        <div id="upcoming-agenda-container"></div>
+      </div>
+
     </section>
   </main>
 
@@ -99,12 +151,10 @@
     <a href="/week" class="nav-item" data-page="week">
       <div class="nav-icon">🗓️</div>
       <span>Week</span>
-      <span class="nav-badge">P2</span>
     </a>
     <a href="/upcoming" class="nav-item" data-page="upcoming">
       <div class="nav-icon">📋</div>
       <span>Upcoming</span>
-      <span class="nav-badge">P2</span>
     </a>
     <a href="/review" class="nav-item" data-page="review">
       <div class="nav-icon">📊</div>

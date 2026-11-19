@@ -61,6 +61,8 @@ export const api = {
 
   // Blocks
   getBlocksForDate: (dateStr) => apiRequest(`/api/blocks?date=${encodeURIComponent(dateStr)}`),
+  getWeekBlocks: (dateStr) => apiRequest(`/api/blocks/week?date=${encodeURIComponent(dateStr)}`),
+  getUpcomingBlocks: (days = 14) => apiRequest(`/api/blocks/upcoming?days=${days}`),
   getDebt: () => apiRequest('/api/blocks/debt'),
   createBlock: (block) => apiRequest('/api/blocks', {
     method: 'POST',
@@ -79,4 +81,26 @@ export const api = {
     body: JSON.stringify(block),
   }),
   deleteBlock: (id) => apiRequest(`/api/blocks/${id}`, { method: 'DELETE' }),
+
+  // Templates
+  getTemplates: () => apiRequest('/api/templates'),
+  createTemplate: (t) => apiRequest('/api/templates', {
+    method: 'POST',
+    body: JSON.stringify(t),
+  }),
+  updateTemplate: (id, t) => apiRequest(`/api/templates/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(t),
+  }),
+  deleteTemplate: (id) => apiRequest(`/api/templates/${id}`, { method: 'DELETE' }),
+  applyTemplates: (weekStr) => apiRequest(`/api/templates/apply?week=${encodeURIComponent(weekStr)}`, {
+    method: 'POST',
+  }),
+
+  // Settings
+  getSettings: () => apiRequest('/api/settings'),
+  updateSettings: (settings) => apiRequest('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  }),
 };

@@ -100,3 +100,21 @@ export function getCurrentISTClock() {
     hour12: true,
   }).format(new Date()) + ' IST';
 }
+
+// Adds days to YYYY-MM-DD string and returns new YYYY-MM-DD
+export function addDays(dateStr, days) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d + days, 12, 0, 0));
+  return date.toISOString().slice(0, 10);
+}
+
+// Returns the Monday (YYYY-MM-DD) for the given YYYY-MM-DD in UTC/IST calendar
+export function getMondayOfWeek(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const day = date.getUTCDay(); // 0 is Sun, 1 is Mon, ..., 6 is Sat
+  const diff = (day === 0 ? -6 : 1) - day;
+  date.setUTCDate(date.getUTCDate() + diff);
+  return date.toISOString().slice(0, 10);
+}
+
