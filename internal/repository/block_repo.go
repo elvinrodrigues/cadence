@@ -41,7 +41,7 @@ func (r *BlockRepository) GetDebtBlocks(ctx context.Context, asOf time.Time) ([]
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
-		       b.move_count, b.note, b.template_id, b.created_at, b.updated_at
+		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		WHERE b.status = $1 AND b.end_at < $2
@@ -61,7 +61,7 @@ func (r *BlockRepository) ListByRange(ctx context.Context, startUTC, endUTC time
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
-		       b.move_count, b.note, b.template_id, b.created_at, b.updated_at
+		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		WHERE b.start_at >= $1 AND b.start_at < $2
@@ -81,7 +81,7 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
-		       b.move_count, b.note, b.template_id, b.created_at, b.updated_at
+		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		WHERE b.id = $1
@@ -90,7 +90,7 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 	err := r.pool.QueryRow(ctx, query, id).Scan(
 		&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 		&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
-		&b.MoveCount, &b.Note, &b.TemplateID, &b.CreatedAt, &b.UpdatedAt,
+		&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -108,14 +108,14 @@ func (r *BlockRepository) Create(ctx context.Context, b *models.Block) error {
 	query := `
 		INSERT INTO blocks (
 			title, category_id, start_at, end_at, status,
-			skip_reason, move_count, note, template_id, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+			skip_reason, move_count, note, template_id, template_date, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
 		RETURNING id, created_at, updated_at
 	`
 	err := r.pool.QueryRow(
 		ctx, query,
 		b.Title, b.CategoryID, b.StartAt.UTC(), b.EndAt.UTC(), b.Status,
-		b.SkipReason, b.MoveCount, b.Note, b.TemplateID, now,
+		b.SkipReason, b.MoveCount, b.Note, b.TemplateID, b.TemplateDate, now,
 	).Scan(&b.ID, &b.CreatedAt, &b.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to insert block: %w", err)
@@ -182,8 +182,9 @@ func (r *BlockRepository) UpdateStatus(ctx context.Context, id int64, status str
 	return r.GetByID(ctx, id)
 }
 
-// Move atomically moves a block to a new time slot and increments move_count.
-// Fails with ErrMaxMovesExceeded if the block has already reached MaxMoveAttempts (2).
+// Move atomically moves a block to a new time slot.
+// Moves within 24 hours of start_at (or past start) count towards the move limit (max 2).
+// Earlier rescheduling (more than 24h prior) is free and does not increment move_count.
 func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd time.Time) (*models.Block, error) {
 	if !newEnd.After(newStart) {
 		return nil, errors.New("end_at must be strictly after start_at")
@@ -194,17 +195,22 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 		UPDATE blocks
 		SET start_at = $1,
 		    end_at = $2,
-		    move_count = move_count + 1,
-		    status = $3,
+		    move_count = CASE
+		        WHEN $3 >= (start_at - INTERVAL '24 hours') THEN move_count + 1
+		        ELSE move_count
+		    END,
+		    status = $4,
 		    skip_reason = NULL,
-		    updated_at = $4
-		WHERE id = $5 AND move_count < $6
+		    updated_at = $3
+		WHERE id = $5 AND (
+		    $3 < (start_at - INTERVAL '24 hours') OR move_count < $6
+		)
 		RETURNING id
 	`
 	var updatedID int64
 	err := r.pool.QueryRow(
 		ctx, query,
-		newStart.UTC(), newEnd.UTC(), models.StatusPlanned, now, id, models.MaxMoveAttempts,
+		newStart.UTC(), newEnd.UTC(), now, models.StatusPlanned, id, models.MaxMoveAttempts,
 	).Scan(&updatedID)
 
 	if err != nil {
@@ -246,7 +252,7 @@ func scanBlocks(rows pgx.Rows) ([]models.Block, error) {
 		err := rows.Scan(
 			&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 			&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
-			&b.MoveCount, &b.Note, &b.TemplateID, &b.CreatedAt, &b.UpdatedAt,
+			&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan block row: %w", err)

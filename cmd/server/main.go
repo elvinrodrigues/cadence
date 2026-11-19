@@ -45,6 +45,8 @@ func main() {
 	sessionRepo := repository.NewSessionRepository(pool)
 	categoryRepo := repository.NewCategoryRepository(pool)
 	blockRepo := repository.NewBlockRepository(pool)
+	templateRepo := repository.NewTemplateRepository(pool)
+	settingsRepo := repository.NewSettingsRepository(pool)
 
 	// Rate limiter for login
 	loginLimiter := handlers.NewIPRateLimiter(cfg.RateLimitLoginMax, cfg.RateLimitLoginWindow)
@@ -52,7 +54,9 @@ func main() {
 	// Handlers
 	authHandler := handlers.NewAuthHandler(cfg, sessionRepo, loginLimiter)
 	categoryHandler := handlers.NewCategoryHandler(categoryRepo)
-	blockHandler := handlers.NewBlockHandler(blockRepo)
+	blockHandler := handlers.NewBlockHandler(blockRepo, settingsRepo)
+	templateHandler := handlers.NewTemplateHandler(templateRepo)
+	settingsHandler := handlers.NewSettingsHandler(settingsRepo)
 
 	// Web directory
 	webDir := "web"
@@ -60,7 +64,10 @@ func main() {
 		webDir = "/app/web" // Docker path fallback
 	}
 
-	appHandler := router.New(cfg, authHandler, categoryHandler, blockHandler, sessionRepo, webDir)
+	appHandler := router.New(
+		cfg, authHandler, categoryHandler, blockHandler,
+		templateHandler, settingsHandler, sessionRepo, webDir,
+	)
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,

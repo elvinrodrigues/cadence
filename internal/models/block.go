@@ -61,6 +61,7 @@ type Block struct {
 	MoveCount     int        `json:"move_count"`
 	Note          string     `json:"note"`
 	TemplateID    *int64     `json:"template_id"`
+	TemplateDate  *string    `json:"template_date,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`
 	Warnings      []string   `json:"warnings,omitempty"`

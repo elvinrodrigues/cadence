@@ -17,8 +17,7 @@ ALTER TABLE blocks ADD CONSTRAINT fk_blocks_template FOREIGN KEY (template_id) R
 
 -- Unique index for idempotent template application
 CREATE UNIQUE INDEX IF NOT EXISTS idx_blocks_template_apply
-ON blocks (template_id, template_date)
-WHERE template_id IS NOT NULL AND template_date IS NOT NULL;
+ON blocks (template_id, template_date);
 
 -- Settings table
 CREATE TABLE IF NOT EXISTS settings (

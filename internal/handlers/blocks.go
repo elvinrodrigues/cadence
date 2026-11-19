@@ -10,14 +10,19 @@ import (
 	"cadence/internal/models"
 	"cadence/internal/repository"
 	"cadence/internal/timezone"
+	"cadence/internal/workload"
 )
 
 type BlockHandler struct {
-	repo *repository.BlockRepository
+	repo         *repository.BlockRepository
+	settingsRepo *repository.SettingsRepository
 }
 
-func NewBlockHandler(repo *repository.BlockRepository) *BlockHandler {
-	return &BlockHandler{repo: repo}
+func NewBlockHandler(repo *repository.BlockRepository, settingsRepo *repository.SettingsRepository) *BlockHandler {
+	return &BlockHandler{
+		repo:         repo,
+		settingsRepo: settingsRepo,
+	}
 }
 
 // List handles GET /api/blocks?date=YYYY-MM-DD or ?from=...&to=...
@@ -240,4 +245,125 @@ func (h *BlockHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// Week handles GET /api/blocks/week?date=YYYY-MM-DD
+func (h *BlockHandler) Week(w http.ResponseWriter, r *http.Request) {
+	dateStr := r.URL.Query().Get("date")
+	if dateStr == "" {
+		dateStr = timezone.FormatInKolkata(time.Now().UTC(), "2006-01-02")
+	}
+
+	parsedDate, err := time.ParseInLocation("2006-01-02", dateStr, timezone.KolkataLocation)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid date format"})
+		return
+	}
+
+	weekday := models.TimeWeekdayToCadenceDay(parsedDate.Weekday()) // 1=Mon..7=Sun
+	monday := parsedDate.AddDate(0, 0, -(weekday - 1))
+	sunday := monday.AddDate(0, 0, 6)
+
+	startUTC, _, _ := timezone.DayBoundsKolkata(monday.Format("2006-01-02"))
+	_, endUTC, _ := timezone.DayBoundsKolkata(sunday.Format("2006-01-02"))
+
+	allBlocks, err := h.repo.ListByRange(r.Context(), startUTC, endUTC)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list blocks for week"})
+		return
+	}
+
+	// Group blocks by local day in Asia/Kolkata
+	blocksByDay := make(map[string][]models.Block)
+	for _, b := range allBlocks {
+		dayStr := timezone.FormatInKolkata(b.StartAt, "2006-01-02")
+		blocksByDay[dayStr] = append(blocksByDay[dayStr], b)
+	}
+
+	awakeHours := 16.0
+	if h.settingsRepo != nil {
+		awakeHours = h.settingsRepo.GetAwakeHours(r.Context())
+	}
+
+	var days []workload.DayWorkload
+	for i := 0; i < 7; i++ {
+		d := monday.AddDate(0, 0, i)
+		dStr := d.Format("2006-01-02")
+		dayBlocks := blocksByDay[dStr]
+		if dayBlocks == nil {
+			dayBlocks = []models.Block{}
+		}
+
+		wl := workload.CalculateDayWorkload(dStr, dayBlocks, awakeHours)
+		days = append(days, wl)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"week_start":  monday.Format("2006-01-02"),
+		"week_end":    sunday.Format("2006-01-02"),
+		"awake_hours": awakeHours,
+		"days":        days,
+	})
+}
+
+// Upcoming handles GET /api/blocks/upcoming?days=14
+func (h *BlockHandler) Upcoming(w http.ResponseWriter, r *http.Request) {
+	daysCount := 14
+	if dStr := r.URL.Query().Get("days"); dStr != "" {
+		if d, err := strconv.Atoi(dStr); err == nil && d > 0 && d <= 30 {
+			daysCount = d
+		}
+	}
+
+	nowUTC := time.Now().UTC()
+	todayStr := timezone.FormatInKolkata(nowUTC, "2006-01-02")
+	startDate, _ := time.ParseInLocation("2006-01-02", todayStr, timezone.KolkataLocation)
+
+	startUTC, _, _ := timezone.DayBoundsKolkata(todayStr)
+	lastDateStr := startDate.AddDate(0, 0, daysCount-1).Format("2006-01-02")
+	_, endUTC, _ := timezone.DayBoundsKolkata(lastDateStr)
+
+	allBlocks, err := h.repo.ListByRange(r.Context(), startUTC, endUTC)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list upcoming blocks"})
+		return
+	}
+
+	debtBlocks, err := h.repo.GetDebtBlocks(r.Context(), nowUTC)
+	if err != nil {
+		debtBlocks = []models.Block{}
+	}
+
+	// Group upcoming blocks by day
+	blocksByDay := make(map[string][]models.Block)
+	for _, b := range allBlocks {
+		dayStr := timezone.FormatInKolkata(b.StartAt, "2006-01-02")
+		blocksByDay[dayStr] = append(blocksByDay[dayStr], b)
+	}
+
+	awakeHours := 16.0
+	if h.settingsRepo != nil {
+		awakeHours = h.settingsRepo.GetAwakeHours(r.Context())
+	}
+
+	var days []workload.DayWorkload
+	for i := 0; i < daysCount; i++ {
+		d := startDate.AddDate(0, 0, i)
+		dStr := d.Format("2006-01-02")
+		dayBlocks := blocksByDay[dStr]
+		if dayBlocks == nil {
+			dayBlocks = []models.Block{}
+		}
+
+		wl := workload.CalculateDayWorkload(dStr, dayBlocks, awakeHours)
+		days = append(days, wl)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"start_date":   todayStr,
+		"days_count":   daysCount,
+		"debt_count":   len(debtBlocks),
+		"debt_blocks":  debtBlocks,
+		"days":         days,
+	})
 }

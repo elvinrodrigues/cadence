@@ -245,3 +245,82 @@ func TestConcurrentMoveLimit(t *testing.T) {
 		t.Errorf("expected final move_count = 2, got %d", finalBlock.MoveCount)
 	}
 }
+
+func TestEarlyReschedulingIsFree(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := repository.NewBlockRepository(pool)
+	now := time.Now().UTC()
+
+	// Block scheduled 3 days into the future (>24h away)
+	b := &models.Block{
+		Title:     "Future Architecture Planning",
+		StartAt:   now.Add(72 * time.Hour),
+		EndAt:     now.Add(74 * time.Hour),
+		Status:    models.StatusPlanned,
+		MoveCount: 0,
+	}
+	if err := repo.Create(ctx, b); err != nil {
+		t.Fatalf("failed to create block: %v", err)
+	}
+
+	// Move 1 while >24h away: FREE, move_count remains 0
+	m1, err := repo.Move(ctx, b.ID, now.Add(75*time.Hour), now.Add(77*time.Hour))
+	if err != nil {
+		t.Fatalf("early move 1 failed: %v", err)
+	}
+	if m1.MoveCount != 0 {
+		t.Errorf("expected move_count to remain 0 for early reschedule, got %d", m1.MoveCount)
+	}
+
+	// Move 2 while >24h away: FREE, move_count remains 0
+	m2, err := repo.Move(ctx, b.ID, now.Add(80*time.Hour), now.Add(82*time.Hour))
+	if err != nil {
+		t.Fatalf("early move 2 failed: %v", err)
+	}
+	if m2.MoveCount != 0 {
+		t.Errorf("expected move_count to remain 0 for second early reschedule, got %d", m2.MoveCount)
+	}
+
+	// Now move block into a slot that is within 24 hours of now (e.g. 5 hours away)
+	// That move itself was early (>24h from original 80h start), so move_count remains 0
+	m3, err := repo.Move(ctx, b.ID, now.Add(5*time.Hour), now.Add(7*time.Hour))
+	if err != nil {
+		t.Fatalf("move to today failed: %v", err)
+	}
+	if m3.MoveCount != 0 {
+		t.Errorf("expected move_count to remain 0, got %d", m3.MoveCount)
+	}
+
+	// Now the block starts in 5 hours (<= 24h away). Moving it now counts against the limit!
+	m4, err := repo.Move(ctx, b.ID, now.Add(8*time.Hour), now.Add(10*time.Hour))
+	if err != nil {
+		t.Fatalf("late move 1 failed: %v", err)
+	}
+	if m4.MoveCount != 1 {
+		t.Errorf("expected move_count = 1 for move within 24h, got %d", m4.MoveCount)
+	}
+
+	// Second late move: move_count goes 1 -> 2
+	m5, err := repo.Move(ctx, b.ID, now.Add(12*time.Hour), now.Add(14*time.Hour))
+	if err != nil {
+		t.Fatalf("late move 2 failed: %v", err)
+	}
+	if m5.MoveCount != 2 {
+		t.Errorf("expected move_count = 2, got %d", m5.MoveCount)
+	}
+
+	// Third late move: MUST fail with ErrMaxMovesExceeded
+	_, err = repo.Move(ctx, b.ID, now.Add(15*time.Hour), now.Add(17*time.Hour))
+	if err == nil {
+		t.Fatalf("expected 3rd late move to fail with ErrMaxMovesExceeded")
+	}
+	if !errors.Is(err, models.ErrMaxMovesExceeded) {
+		t.Errorf("expected ErrMaxMovesExceeded, got: %v", err)
+	}
+}

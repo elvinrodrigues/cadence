@@ -15,6 +15,8 @@ func New(
 	authH *handlers.AuthHandler,
 	catH *handlers.CategoryHandler,
 	blockH *handlers.BlockHandler,
+	templateH *handlers.TemplateHandler,
+	settingsH *handlers.SettingsHandler,
 	sessionRepo *repository.SessionRepository,
 	webDir string,
 ) http.Handler {
@@ -31,8 +33,21 @@ func New(
 	mux.HandleFunc("PUT /api/categories/{id}", catH.Update)
 	mux.HandleFunc("DELETE /api/categories/{id}", catH.Delete)
 
+	// Template endpoints
+	mux.HandleFunc("GET /api/templates", templateH.List)
+	mux.HandleFunc("POST /api/templates", templateH.Create)
+	mux.HandleFunc("PUT /api/templates/{id}", templateH.Update)
+	mux.HandleFunc("DELETE /api/templates/{id}", templateH.Delete)
+	mux.HandleFunc("POST /api/templates/apply", templateH.Apply)
+
+	// Settings endpoints
+	mux.HandleFunc("GET /api/settings", settingsH.GetAll)
+	mux.HandleFunc("PUT /api/settings", settingsH.Update)
+
 	// Block endpoints
 	mux.HandleFunc("GET /api/blocks", blockH.List)
+	mux.HandleFunc("GET /api/blocks/week", blockH.Week)
+	mux.HandleFunc("GET /api/blocks/upcoming", blockH.Upcoming)
 	mux.HandleFunc("GET /api/blocks/debt", blockH.Debt)
 	mux.HandleFunc("POST /api/blocks", blockH.Create)
 	mux.HandleFunc("PATCH /api/blocks/{id}/status", blockH.UpdateStatus)
