@@ -2,7 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"cadence/internal/repository"
 )
@@ -24,10 +27,59 @@ func (h *SettingsHandler) GetAll(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, settings)
 }
 
+func isValidTimeFormat(val string) bool {
+	val = strings.TrimSpace(val)
+	if len(val) != 5 || val[2] != ':' {
+		return false
+	}
+	_, err := time.Parse("15:04", val)
+	return err == nil
+}
+
 func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var body map[string]string
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	if len(body) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "empty settings payload"})
+		return
+	}
+
+	current, err := h.repo.GetAll(r.Context())
+	if err != nil {
+		current = make(map[string]string)
+	}
+
+	timeKeys := []string{"target_wake", "target_bedtime", "close_day_time"}
+	for _, key := range timeKeys {
+		if val, exists := body[key]; exists {
+			val = strings.TrimSpace(val)
+			if !isValidTimeFormat(val) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{
+					"error": fmt.Sprintf("invalid format for %s: expected HH:MM (00:00-23:59)", key),
+				})
+				return
+			}
+			body[key] = val
+		}
+	}
+
+	newWake := current["target_wake"]
+	if wVal, exists := body["target_wake"]; exists {
+		newWake = wVal
+	}
+	newBedtime := current["target_bedtime"]
+	if bVal, exists := body["target_bedtime"]; exists {
+		newBedtime = bVal
+	}
+
+	if newWake != "" && newBedtime != "" && newWake == newBedtime {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "target_bedtime and target_wake cannot be equal",
+		})
 		return
 	}
 
