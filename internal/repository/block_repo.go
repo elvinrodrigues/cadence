@@ -182,31 +182,48 @@ func (r *BlockRepository) UpdateStatus(ctx context.Context, id int64, status str
 	return r.GetByID(ctx, id)
 }
 
-// Move moves a block to a new time slot and increments move_count.
-// Fails if block has already been moved 2 times (on the 3rd attempt).
+// Move atomically moves a block to a new time slot and increments move_count.
+// Fails with ErrMaxMovesExceeded if the block has already reached MaxMoveAttempts (2).
 func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd time.Time) (*models.Block, error) {
-	current, err := r.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := current.AttemptMove(newStart, newEnd); err != nil {
-		return nil, err
+	if !newEnd.After(newStart) {
+		return nil, errors.New("end_at must be strictly after start_at")
 	}
 
 	now := time.Now().UTC()
 	query := `
 		UPDATE blocks
-		SET start_at = $1, end_at = $2, move_count = $3, status = $4, skip_reason = NULL, updated_at = $5
-		WHERE id = $6
-		RETURNING updated_at
+		SET start_at = $1,
+		    end_at = $2,
+		    move_count = move_count + 1,
+		    status = $3,
+		    skip_reason = NULL,
+		    updated_at = $4
+		WHERE id = $5 AND move_count < $6
+		RETURNING id
 	`
-	err = r.pool.QueryRow(ctx, query, current.StartAt, current.EndAt, current.MoveCount, current.Status, now, id).Scan(&current.UpdatedAt)
+	var updatedID int64
+	err := r.pool.QueryRow(
+		ctx, query,
+		newStart.UTC(), newEnd.UTC(), models.StatusPlanned, now, id, models.MaxMoveAttempts,
+	).Scan(&updatedID)
+
 	if err != nil {
-		return nil, fmt.Errorf("failed to update moved block: %w", err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Check if block exists to distinguish between not found and move limit exceeded
+			var currentMoves int
+			checkErr := r.pool.QueryRow(ctx, "SELECT move_count FROM blocks WHERE id = $1", id).Scan(&currentMoves)
+			if checkErr != nil {
+				if errors.Is(checkErr, pgx.ErrNoRows) {
+					return nil, ErrNotFound
+				}
+				return nil, fmt.Errorf("failed checking block existence: %w", checkErr)
+			}
+			return nil, models.ErrMaxMovesExceeded
+		}
+		return nil, fmt.Errorf("failed to move block: %w", err)
 	}
 
-	return current, nil
+	return r.GetByID(ctx, id)
 }
 
 // Delete removes a block by ID.

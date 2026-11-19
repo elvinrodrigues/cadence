@@ -2,16 +2,26 @@ package repository_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"cadence/internal/database"
 	"cadence/internal/models"
 	"cadence/internal/repository"
 )
 
-func TestDebtQueryAndMoveLimit(t *testing.T) {
+// setupIsolatedTestDB provisions a dedicated, ephemeral PostgreSQL schema per test run,
+// runs all migrations inside it, and drops the schema completely on cleanup.
+func setupIsolatedTestDB(t *testing.T) (*pgxpool.Pool, func()) {
+	t.Helper()
+
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		dbURL = "postgres://cadence:cadence@localhost:5432/cadence?sslmode=disable"
@@ -20,23 +30,57 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pool, err := database.Connect(ctx, dbURL)
+	adminPool, err := database.Connect(ctx, dbURL)
 	if err != nil {
-		t.Skipf("skipping database integration test (postgres unavailable): %v", err)
+		t.Skipf("skipping database test (postgres unavailable): %v", err)
+		return nil, nil
+	}
+
+	schemaName := fmt.Sprintf("test_iso_%d", time.Now().UnixNano())
+	_, err = adminPool.Exec(ctx, fmt.Sprintf("CREATE SCHEMA %s", schemaName))
+	if err != nil {
+		adminPool.Close()
+		t.Fatalf("failed to create isolated test schema: %v", err)
+	}
+
+	isoConfig, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		adminPool.Close()
+		t.Fatalf("failed to parse db config: %v", err)
+	}
+	isoConfig.ConnConfig.RuntimeParams["search_path"] = schemaName
+
+	isoPool, err := pgxpool.NewWithConfig(ctx, isoConfig)
+	if err != nil {
+		adminPool.Close()
+		t.Fatalf("failed to connect to isolated test schema: %v", err)
+	}
+
+	if err := database.RunMigrations(isoPool); err != nil {
+		isoPool.Close()
+		adminPool.Close()
+		t.Fatalf("failed to run migrations in test schema: %v", err)
+	}
+
+	cleanup := func() {
+		isoPool.Close()
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanCancel()
+		_, _ = adminPool.Exec(cleanCtx, fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", schemaName))
+		adminPool.Close()
+	}
+
+	return isoPool, cleanup
+}
+
+func TestDebtQueryAndMoveLimit(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
 		return
 	}
-	defer pool.Close()
+	defer cleanup()
 
-	if err := database.RunMigrations(pool); err != nil {
-		t.Fatalf("failed to run migrations: %v", err)
-	}
-
-	// Clean blocks table for deterministic test
-	_, err = pool.Exec(ctx, "DELETE FROM blocks")
-	if err != nil {
-		t.Fatalf("failed to clean blocks table: %v", err)
-	}
-
+	ctx := context.Background()
 	repo := repository.NewBlockRepository(pool)
 	now := time.Now().UTC()
 
@@ -126,12 +170,78 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 		t.Errorf("expected MoveCount = 2, got %d", m2.MoveCount)
 	}
 
-	// Move 3 (must fail with ErrMaxMovesExceeded)
+	// Move 3 (must fail atomically with ErrMaxMovesExceeded)
 	_, err = repo.Move(ctx, futureBlock.ID, now.Add(8*time.Hour), now.Add(9*time.Hour))
 	if err == nil {
 		t.Fatalf("expected 3rd move to fail with ErrMaxMovesExceeded")
 	}
-	if err != models.ErrMaxMovesExceeded {
+	if !errors.Is(err, models.ErrMaxMovesExceeded) {
 		t.Errorf("expected ErrMaxMovesExceeded, got: %v", err)
+	}
+}
+
+func TestConcurrentMoveLimit(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := repository.NewBlockRepository(pool)
+	now := time.Now().UTC()
+
+	// Create a block that already has move_count = 1 (only 1 move remaining before limit of 2)
+	b := &models.Block{
+		Title:     "Concurrent Move Test Block",
+		StartAt:   now.Add(1 * time.Hour),
+		EndAt:     now.Add(2 * time.Hour),
+		Status:    models.StatusPlanned,
+		MoveCount: 1,
+	}
+	if err := repo.Create(ctx, b); err != nil {
+		t.Fatalf("failed to create block: %v", err)
+	}
+
+	const concurrency = 10
+	var wg sync.WaitGroup
+	var successCount int32
+	var limitExceededCount int32
+
+	wg.Add(concurrency)
+	for i := 0; i < concurrency; i++ {
+		slotOffset := time.Duration(i+3) * time.Hour
+		go func(offset time.Duration) {
+			defer wg.Done()
+			_, err := repo.Move(ctx, b.ID, now.Add(offset), now.Add(offset+time.Hour))
+			if err == nil {
+				atomic.AddInt32(&successCount, 1)
+			} else if errors.Is(err, models.ErrMaxMovesExceeded) {
+				atomic.AddInt32(&limitExceededCount, 1)
+			} else {
+				t.Errorf("unexpected error in concurrent move: %v", err)
+			}
+		}(slotOffset)
+	}
+
+	wg.Wait()
+
+	// Exactly 1 request should have succeeded (moving from move_count 1 -> 2)
+	if successCount != 1 {
+		t.Errorf("expected exactly 1 success under concurrency, got %d", successCount)
+	}
+
+	// The remaining 9 requests must have been rejected atomically
+	if limitExceededCount != concurrency-1 {
+		t.Errorf("expected %d rejections, got %d", concurrency-1, limitExceededCount)
+	}
+
+	// Final verification in DB: move_count must be exactly 2
+	finalBlock, err := repo.GetByID(ctx, b.ID)
+	if err != nil {
+		t.Fatalf("failed to fetch final block: %v", err)
+	}
+	if finalBlock.MoveCount != 2 {
+		t.Errorf("expected final move_count = 2, got %d", finalBlock.MoveCount)
 	}
 }
