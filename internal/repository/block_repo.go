@@ -232,16 +232,35 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 	return r.GetByID(ctx, id)
 }
 
-// Delete removes a block by ID.
+// Delete removes a block by ID. If the block was generated from a template,
+// it records a tombstone in template_skips so ApplyTemplates will not regenerate it.
 func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
-	query := `DELETE FROM blocks WHERE id = $1`
-	cmdTag, err := r.pool.Exec(ctx, query, id)
+	now := time.Now().UTC()
+	var templateID *int64
+	var templateDate *string
+
+	query := `
+		DELETE FROM blocks
+		WHERE id = $1
+		RETURNING template_id, template_date::text
+	`
+	err := r.pool.QueryRow(ctx, query, id).Scan(&templateID, &templateDate)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
 		return fmt.Errorf("failed to delete block: %w", err)
 	}
-	if cmdTag.RowsAffected() == 0 {
-		return ErrNotFound
+
+	if templateID != nil && templateDate != nil {
+		skipQuery := `
+			INSERT INTO template_skips (template_id, template_date, created_at)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (template_id, template_date) DO NOTHING
+		`
+		_, _ = r.pool.Exec(ctx, skipQuery, *templateID, *templateDate, now)
 	}
+
 	return nil
 }
 

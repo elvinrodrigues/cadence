@@ -194,7 +194,12 @@ func (r *TemplateRepository) ApplyTemplates(ctx context.Context, weekStartKolkat
 		INSERT INTO blocks (
 			title, category_id, start_at, end_at, status,
 			template_id, template_date, note
-		) VALUES ($1, $2, $3, $4, 'planned', $5, $6, '')
+		)
+		SELECT $1, $2, $3, $4, 'planned', $5, $6, ''
+		WHERE NOT EXISTS (
+			SELECT 1 FROM template_skips
+			WHERE template_id = $5 AND template_date = $6
+		)
 		ON CONFLICT (template_id, template_date) DO NOTHING
 	`
 

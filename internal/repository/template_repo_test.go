@@ -128,3 +128,81 @@ func TestApplyTemplatesIdempotencyAndFutureOnly(t *testing.T) {
 		t.Errorf("expected status done, got %s", keptSunBlock.Status)
 	}
 }
+
+func TestDeleteGeneratedBlockAndReapply(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	templateRepo := repository.NewTemplateRepository(pool)
+	blockRepo := repository.NewBlockRepository(pool)
+
+	// Create a template for Wednesday (3)
+	tmpl := &models.Template{
+		Title:     "Algorithms Practice",
+		Weekdays:  []int{3},
+		StartTime: "14:00",
+		EndTime:   "15:30",
+		Active:    true,
+	}
+	if err := templateRepo.Create(ctx, tmpl); err != nil {
+		t.Fatalf("failed to create template: %v", err)
+	}
+
+	// Target next week
+	nowKolkata := time.Now().In(timezone.KolkataLocation)
+	curWeekday := models.TimeWeekdayToCadenceDay(nowKolkata.Weekday())
+	daysUntilNextMonday := (8 - curWeekday) % 7
+	if daysUntilNextMonday == 0 {
+		daysUntilNextMonday = 7
+	}
+	nextMonday := nowKolkata.AddDate(0, 0, daysUntilNextMonday)
+	weekStartStr := nextMonday.Format("2006-01-02")
+	nowUTC := time.Now().UTC()
+
+	// Apply templates
+	created, err := templateRepo.ApplyTemplates(ctx, weekStartStr, nowUTC)
+	if err != nil {
+		t.Fatalf("ApplyTemplates error: %v", err)
+	}
+	if created != 1 {
+		t.Fatalf("expected 1 block created, got %d", created)
+	}
+
+	// Query the generated block
+	weekStartUTC, weekEndUTC, _ := timezone.DayBoundsKolkata(weekStartStr)
+	blocks, err := blockRepo.ListByRange(ctx, weekStartUTC, weekEndUTC.AddDate(0, 0, 6))
+	if err != nil {
+		t.Fatalf("ListByRange error: %v", err)
+	}
+	if len(blocks) != 1 {
+		t.Fatalf("expected 1 block, got %d", len(blocks))
+	}
+	genBlock := blocks[0]
+
+	// User deletes the generated block
+	if err := blockRepo.Delete(ctx, genBlock.ID); err != nil {
+		t.Fatalf("failed to delete generated block: %v", err)
+	}
+
+	// Re-apply templates for the same week
+	reapplied, err := templateRepo.ApplyTemplates(ctx, weekStartStr, nowUTC)
+	if err != nil {
+		t.Fatalf("re-ApplyTemplates error: %v", err)
+	}
+	if reapplied != 0 {
+		t.Fatalf("expected 0 blocks created on re-apply after deletion tombstone, got %d", reapplied)
+	}
+
+	// Assert it does not reappear
+	blocksAfter, err := blockRepo.ListByRange(ctx, weekStartUTC, weekEndUTC.AddDate(0, 0, 6))
+	if err != nil {
+		t.Fatalf("ListByRange error: %v", err)
+	}
+	if len(blocksAfter) != 0 {
+		t.Fatalf("deleted template block must not reappear on re-apply; found %d blocks", len(blocksAfter))
+	}
+}
