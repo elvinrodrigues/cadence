@@ -1,0 +1,94 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"cadence/internal/config"
+	"cadence/internal/database"
+	"cadence/internal/handlers"
+	"cadence/internal/repository"
+	"cadence/internal/router"
+)
+
+func main() {
+	log.Println("Starting Cadence...")
+
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("Configuration error: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pool, err := database.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("Database connection error: %v", err)
+	}
+	defer pool.Close()
+	log.Println("Database connection pool established")
+
+	log.Println("Running database migrations...")
+	if err := database.RunMigrations(pool); err != nil {
+		log.Fatalf("Migration error: %v", err)
+	}
+	log.Println("Database migrations applied successfully")
+
+	// Repositories
+	sessionRepo := repository.NewSessionRepository(pool)
+	categoryRepo := repository.NewCategoryRepository(pool)
+	blockRepo := repository.NewBlockRepository(pool)
+
+	// Rate limiter for login
+	loginLimiter := handlers.NewIPRateLimiter(cfg.RateLimitLoginMax, cfg.RateLimitLoginWindow)
+
+	// Handlers
+	authHandler := handlers.NewAuthHandler(cfg, sessionRepo, loginLimiter)
+	categoryHandler := handlers.NewCategoryHandler(categoryRepo)
+	blockHandler := handlers.NewBlockHandler(blockRepo)
+
+	// Web directory
+	webDir := "web"
+	if _, err := os.Stat(webDir); os.IsNotExist(err) {
+		webDir = "/app/web" // Docker path fallback
+	}
+
+	appHandler := router.New(cfg, authHandler, categoryHandler, blockHandler, sessionRepo, webDir)
+
+	server := &http.Server{
+		Addr:         ":" + cfg.Port,
+		Handler:      appHandler,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 15 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+
+	// Graceful shutdown channel
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+
+	go func() {
+		log.Printf("Cadence server listening on :%s (env: %s)", cfg.Port, cfg.AppEnv)
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Server error: %v", err)
+		}
+	}()
+
+	<-stop
+	log.Println("Shutting down gracefully...")
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer shutdownCancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		log.Printf("Server shutdown warning: %v", err)
+	}
+	log.Println("Cadence server stopped.")
+}
