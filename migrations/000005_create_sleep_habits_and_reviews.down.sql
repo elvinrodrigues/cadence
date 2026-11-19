@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS daily_reviews;
+DROP TABLE IF EXISTS sleep_logs;
+DROP TABLE IF EXISTS habit_logs;
+DROP TABLE IF EXISTS habits;
