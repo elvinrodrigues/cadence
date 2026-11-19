@@ -16,6 +16,9 @@ cadence
 *.swp
 *.swo
 
+# Docker local override
+docker-compose.override.yml
+
 # Go coverage / build artifacts
 coverage.out
 tmp/
