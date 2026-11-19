@@ -159,3 +159,67 @@ func TestWeekEndpointMidWeekDateAlignment(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
+	pool, cleanup := setupBlocksTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	blockRepo := repository.NewBlockRepository(pool)
+	settingsRepo := repository.NewSettingsRepository(pool)
+	blockHandler := handlers.NewBlockHandler(blockRepo, settingsRepo)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	// 1. Create a block starting in 5 hours (<= 24h)
+	nearBlock := &models.Block{
+		Title:   "Imminent Deep Work",
+		StartAt: now.Add(5 * time.Hour),
+		EndAt:   now.Add(6 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := blockRepo.Create(ctx, nearBlock); err != nil {
+		t.Fatalf("failed creating near block: %v", err)
+	}
+
+	// Try deleting it via DELETE /api/blocks/{id} -> Expect 409 Conflict
+	reqNear := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", nearBlock.ID), nil)
+	reqNear.SetPathValue("id", fmt.Sprintf("%d", nearBlock.ID))
+	rrNear := httptest.NewRecorder()
+	blockHandler.Delete(rrNear, reqNear)
+
+	if rrNear.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict when deleting block within 24h, got %d: %s", rrNear.Code, rrNear.Body.String())
+	}
+
+	var errResp map[string]string
+	if err := json.NewDecoder(rrNear.Body).Decode(&errResp); err != nil {
+		t.Fatalf("failed decoding 409 response: %v", err)
+	}
+	if errResp["code"] != "CANNOT_DELETE_NEAR_OR_PAST" {
+		t.Errorf("expected code CANNOT_DELETE_NEAR_OR_PAST, got %q", errResp["code"])
+	}
+
+	// 2. Create a block starting in 48 hours (> 24h)
+	futureBlock := &models.Block{
+		Title:   "Far Future Block",
+		StartAt: now.Add(48 * time.Hour),
+		EndAt:   now.Add(49 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := blockRepo.Create(ctx, futureBlock); err != nil {
+		t.Fatalf("failed creating future block: %v", err)
+	}
+
+	// Try deleting it -> Expect 200 OK
+	reqFuture := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", futureBlock.ID), nil)
+	reqFuture.SetPathValue("id", fmt.Sprintf("%d", futureBlock.ID))
+	rrFuture := httptest.NewRecorder()
+	blockHandler.Delete(rrFuture, reqFuture)
+
+	if rrFuture.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK when deleting future block > 24h, got %d: %s", rrFuture.Code, rrFuture.Body.String())
+	}
+}

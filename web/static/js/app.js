@@ -840,8 +840,24 @@ async function handleBlockAction(block, action) {
 
       case 'delete':
         if (confirm(`Delete "${block.title}"?`)) {
-          await api.deleteBlock(block.id);
-          showToast('Block deleted');
+          try {
+            await api.deleteBlock(block.id);
+            showToast('Block deleted');
+          } catch (delErr) {
+            if (delErr.status === 409) {
+              showToast(delErr.message, 'warning');
+              showSkipReasonModal({
+                block,
+                onConfirm: async (reason) => {
+                  await api.updateStatus(block.id, 'skipped', reason);
+                  showToast('Block marked as skipped', 'info');
+                  await refreshAllViews();
+                },
+              });
+              return;
+            }
+            throw delErr;
+          }
         } else {
           return;
         }

@@ -40,7 +40,8 @@ func TestApplyTemplatesIdempotencyAndFutureOnly(t *testing.T) {
 	if daysUntilNextMonday == 0 {
 		daysUntilNextMonday = 7
 	}
-	nextMonday := nowKolkata.AddDate(0, 0, daysUntilNextMonday)
+	// Target a future week (> 24 hours away so blocks can be deleted freely)
+	nextMonday := nowKolkata.AddDate(0, 0, daysUntilNextMonday+7)
 	weekStartStr := nextMonday.Format("2006-01-02")
 
 	nowUTC := time.Now().UTC()
@@ -159,7 +160,8 @@ func TestDeleteGeneratedBlockAndReapply(t *testing.T) {
 	if daysUntilNextMonday == 0 {
 		daysUntilNextMonday = 7
 	}
-	nextMonday := nowKolkata.AddDate(0, 0, daysUntilNextMonday)
+	// Target a future week (> 24 hours away so blocks can be deleted freely)
+	nextMonday := nowKolkata.AddDate(0, 0, daysUntilNextMonday+7)
 	weekStartStr := nextMonday.Format("2006-01-02")
 	nowUTC := time.Now().UTC()
 

@@ -27,9 +27,10 @@ const (
 )
 
 var (
-	ErrMaxMovesExceeded = errors.New("block has reached maximum moves (2); drop or shrink instead")
-	ErrInvalidStatus    = errors.New("invalid block status")
-	ErrInvalidSkip      = errors.New("invalid skip reason")
+	ErrMaxMovesExceeded            = errors.New("block has reached maximum moves (2); drop or shrink instead")
+	ErrInvalidStatus               = errors.New("invalid block status")
+	ErrInvalidSkip                 = errors.New("invalid skip reason")
+	ErrCannotDeleteNearOrPastBlock = errors.New("blocks starting within 24 hours or in the past cannot be deleted; mark them skipped with a skip reason instead")
 )
 
 var ValidStatuses = map[string]bool{

@@ -233,6 +233,7 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 }
 
 // Delete removes a block by ID and inserts a tombstone in template_skips in ONE atomic transaction.
+// A block whose start_at is within 24h from now or already in the past cannot be hard-deleted.
 func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	now := time.Now().UTC()
 
@@ -242,19 +243,33 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	}
 	defer tx.Rollback(ctx)
 
+	var startAt time.Time
 	var templateID *int64
 	var templateDate *string
 
-	query := `
-		DELETE FROM blocks
+	queryCheck := `
+		SELECT start_at, template_id, template_date::text
+		FROM blocks
 		WHERE id = $1
-		RETURNING template_id, template_date::text
+		FOR UPDATE
 	`
-	err = tx.QueryRow(ctx, query, id).Scan(&templateID, &templateDate)
+	err = tx.QueryRow(ctx, queryCheck, id).Scan(&startAt, &templateID, &templateDate)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
+		return fmt.Errorf("failed to check block for deletion: %w", err)
+	}
+
+	// 24-hour boundary rule:
+	// A block whose start_at is within 24h from now or already in the past cannot be hard-deleted.
+	cutoff := now.Add(24 * time.Hour)
+	if !startAt.After(cutoff) {
+		return models.ErrCannotDeleteNearOrPastBlock
+	}
+
+	query := `DELETE FROM blocks WHERE id = $1`
+	if _, err := tx.Exec(ctx, query, id); err != nil {
 		return fmt.Errorf("failed to delete block: %w", err)
 	}
 

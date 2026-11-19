@@ -240,6 +240,13 @@ func (h *BlockHandler) Delete(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
 			return
 		}
+		if errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "blocks starting within 24 hours or in the past cannot be deleted; mark them skipped with a skip reason instead",
+				"code":  "CANNOT_DELETE_NEAR_OR_PAST",
+			})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete block"})
 		return
 	}

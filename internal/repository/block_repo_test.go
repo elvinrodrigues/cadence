@@ -353,13 +353,13 @@ func TestDeleteBlockAtomicTombstone(t *testing.T) {
 		t.Fatalf("failed to create template: %v", err)
 	}
 
-	// Insert a block linked to this template
+	// Insert a block linked to this template (>24h in future)
 	tDate := "2026-11-23"
 	now := time.Now().UTC()
 	b := &models.Block{
 		Title:        "Morning Workout",
-		StartAt:      now.Add(24 * time.Hour),
-		EndAt:        now.Add(25 * time.Hour),
+		StartAt:      now.Add(48 * time.Hour),
+		EndAt:        now.Add(49 * time.Hour),
 		Status:       models.StatusPlanned,
 		TemplateID:   &tmpl.ID,
 		TemplateDate: &tDate,
@@ -387,5 +387,82 @@ func TestDeleteBlockAtomicTombstone(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("expected 1 tombstone in template_skips, got %d", count)
+	}
+}
+
+func TestBlockDeletionBoundary24Hours(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := repository.NewBlockRepository(pool)
+	now := time.Now().UTC()
+
+	// 1. Past block (start_at = now - 2h) -> Delete must fail with ErrCannotDeleteNearOrPastBlock
+	pastBlock := &models.Block{
+		Title:   "Past Block",
+		StartAt: now.Add(-2 * time.Hour),
+		EndAt:   now.Add(-1 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := repo.Create(ctx, pastBlock); err != nil {
+		t.Fatalf("failed creating past block: %v", err)
+	}
+	err := repo.Delete(ctx, pastBlock.ID)
+	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
+		t.Errorf("expected ErrCannotDeleteNearOrPastBlock for past block, got: %v", err)
+	}
+
+	// 2. Near block within 24 hours (start_at = now + 10h) -> Delete must fail
+	nearBlock := &models.Block{
+		Title:   "Imminent Block",
+		StartAt: now.Add(10 * time.Hour),
+		EndAt:   now.Add(11 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := repo.Create(ctx, nearBlock); err != nil {
+		t.Fatalf("failed creating near block: %v", err)
+	}
+	err = repo.Delete(ctx, nearBlock.ID)
+	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
+		t.Errorf("expected ErrCannotDeleteNearOrPastBlock for imminent block, got: %v", err)
+	}
+
+	// 3. Exact 24-hour boundary (start_at = now + 24h) -> Delete must fail
+	boundaryBlock := &models.Block{
+		Title:   "Boundary Block",
+		StartAt: now.Add(24 * time.Hour),
+		EndAt:   now.Add(25 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := repo.Create(ctx, boundaryBlock); err != nil {
+		t.Fatalf("failed creating boundary block: %v", err)
+	}
+	err = repo.Delete(ctx, boundaryBlock.ID)
+	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
+		t.Errorf("expected ErrCannotDeleteNearOrPastBlock at 24h boundary, got: %v", err)
+	}
+
+	// 4. Future block beyond 24 hours (start_at = now + 25h) -> Delete must succeed
+	futureBlock := &models.Block{
+		Title:   "Future Block Beyond 24h",
+		StartAt: now.Add(25 * time.Hour),
+		EndAt:   now.Add(26 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := repo.Create(ctx, futureBlock); err != nil {
+		t.Fatalf("failed creating future block: %v", err)
+	}
+	if err := repo.Delete(ctx, futureBlock.ID); err != nil {
+		t.Fatalf("expected future block > 24h to delete freely, got: %v", err)
+	}
+
+	// Verify block is deleted
+	_, err = repo.GetByID(ctx, futureBlock.ID)
+	if !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("expected ErrNotFound for deleted future block, got: %v", err)
 	}
 }
