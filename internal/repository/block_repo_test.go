@@ -30,9 +30,14 @@ func setupIsolatedTestDB(t *testing.T) (*pgxpool.Pool, func()) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	if os.Getenv("SKIP_DB_TESTS") == "1" {
+		t.Skip("skipping database test: SKIP_DB_TESTS=1 is set")
+		return nil, nil
+	}
+
 	adminPool, err := database.Connect(ctx, dbURL)
 	if err != nil {
-		t.Skipf("skipping database test (postgres unavailable): %v", err)
+		t.Fatalf("database is unavailable: %v (set SKIP_DB_TESTS=1 to override)", err)
 		return nil, nil
 	}
 

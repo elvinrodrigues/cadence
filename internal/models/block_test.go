@@ -93,7 +93,7 @@ func TestMoveLimit(t *testing.T) {
 	}
 }
 
-func TestSkipReasonValidation(t *testing.T) {
+func TestOmissionReasonValidation(t *testing.T) {
 	now := time.Now().UTC()
 	b := Block{
 		Title:   "Review PRs",
