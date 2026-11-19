@@ -14,6 +14,7 @@ type Config struct {
 	AuthPasswordHash     string
 	RateLimitLoginMax    int
 	RateLimitLoginWindow time.Duration
+	TrustedProxy         bool
 }
 
 func Load() (*Config, error) {
@@ -24,6 +25,7 @@ func Load() (*Config, error) {
 		AuthPasswordHash:     os.Getenv("AUTH_PASSWORD_HASH"),
 		RateLimitLoginMax:    getEnvInt("RATE_LIMIT_LOGIN_MAX", 5),
 		RateLimitLoginWindow: 15 * time.Minute,
+		TrustedProxy:         getEnvBool("TRUSTED_PROXY", false),
 	}
 
 	if cfg.AuthPasswordHash == "" {
@@ -52,6 +54,15 @@ func getEnvInt(key string, fallback int) int {
 	if val := os.Getenv(key); val != "" {
 		if i, err := strconv.Atoi(val); err == nil {
 			return i
+		}
+	}
+	return fallback
+}
+
+func getEnvBool(key string, fallback bool) bool {
+	if val := os.Getenv(key); val != "" {
+		if b, err := strconv.ParseBool(val); err == nil {
+			return b
 		}
 	}
 	return fallback
