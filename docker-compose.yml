@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cadence-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cadence
+      POSTGRES_PASSWORD: cadence
+      POSTGRES_DB: cadence
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cadence -d cadence"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cadence-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      APP_ENV: "production"
+      DATABASE_URL: "postgres://cadence:cadence@postgres:5432/cadence?sslmode=disable"
+      AUTH_PASSWORD_HASH: "${AUTH_PASSWORD_HASH:-$2a$10$9799VLD4tTLkY3sr0G.wNujcNEpPyP4gtMj6AXzoRra88TmosrjMG}"
+
+volumes:
+  pgdata:

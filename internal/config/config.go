@@ -1,0 +1,58 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+type Config struct {
+	Port                 string
+	AppEnv               string
+	DatabaseURL          string
+	AuthPasswordHash     string
+	RateLimitLoginMax    int
+	RateLimitLoginWindow time.Duration
+}
+
+func Load() (*Config, error) {
+	cfg := &Config{
+		Port:                 getEnv("PORT", "8080"),
+		AppEnv:               getEnv("APP_ENV", "development"),
+		DatabaseURL:          getEnv("DATABASE_URL", "postgres://cadence:cadence@localhost:5432/cadence?sslmode=disable"),
+		AuthPasswordHash:     os.Getenv("AUTH_PASSWORD_HASH"),
+		RateLimitLoginMax:    getEnvInt("RATE_LIMIT_LOGIN_MAX", 5),
+		RateLimitLoginWindow: 15 * time.Minute,
+	}
+
+	if cfg.AuthPasswordHash == "" {
+		if cfg.AppEnv == "production" {
+			return nil, fmt.Errorf("AUTH_PASSWORD_HASH environment variable is required in production")
+		}
+		// Default dev hash for "password123"
+		cfg.AuthPasswordHash = "$2a$10$9799VLD4tTLkY3sr0G.wNujcNEpPyP4gtMj6AXzoRra88TmosrjMG"
+	}
+
+	return cfg, nil
+}
+
+func (c *Config) IsDev() bool {
+	return c.AppEnv != "production"
+}
+
+func getEnv(key, fallback string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return fallback
+}
+
+func getEnvInt(key string, fallback int) int {
+	if val := os.Getenv(key); val != "" {
+		if i, err := strconv.Atoi(val); err == nil {
+			return i
+		}
+	}
+	return fallback
+}
