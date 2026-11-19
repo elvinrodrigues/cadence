@@ -15,3 +15,8 @@ Cadence is a **plan → do → review** system designed for daily execution, not
 - **Database**: PostgreSQL 16
 - **Frontend**: Vanilla ES modules, mobile-first CSS, PWA manifest
 - **Timezone**: Stored in UTC, localized to `Asia/Kolkata`
+
+## Database Migrations
+- **Immutability Rule**: Applied migrations are never edited.
+- Every schema change must be introduced as a new sequentially numbered migration (`migrations/00000X_<name>.up.sql` and `migrations/00000X_<name>.down.sql`).
+- Migrations run automatically on application startup using `golang-migrate`.
