@@ -1,0 +1,161 @@
+package handlers_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"cadence/internal/database"
+	"cadence/internal/handlers"
+	"cadence/internal/models"
+	"cadence/internal/repository"
+	"cadence/internal/timezone"
+)
+
+func setupBlocksTestDB(t *testing.T) (*pgxpool.Pool, func()) {
+	t.Helper()
+
+	if os.Getenv("SKIP_DB_TESTS") == "1" {
+		t.Skip("skipping database test: SKIP_DB_TESTS=1 is set")
+		return nil, nil
+	}
+
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		dbURL = "postgres://cadence:cadence@localhost:5432/cadence?sslmode=disable"
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	adminPool, err := database.Connect(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("database is unavailable: %v (set SKIP_DB_TESTS=1 to override)", err)
+		return nil, nil
+	}
+
+	schemaName := fmt.Sprintf("test_blocks_%d", time.Now().UnixNano())
+	_, err = adminPool.Exec(ctx, fmt.Sprintf("CREATE SCHEMA %s", schemaName))
+	if err != nil {
+		adminPool.Close()
+		t.Fatalf("failed to create schema: %v", err)
+	}
+
+	isoConfig, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		adminPool.Close()
+		t.Fatalf("failed to parse db config: %v", err)
+	}
+	isoConfig.ConnConfig.RuntimeParams["search_path"] = schemaName
+
+	isoPool, err := pgxpool.NewWithConfig(ctx, isoConfig)
+	if err != nil {
+		adminPool.Close()
+		t.Fatalf("failed to connect to isolated schema: %v", err)
+	}
+
+	if err := database.RunMigrations(isoPool); err != nil {
+		isoPool.Close()
+		adminPool.Close()
+		t.Fatalf("failed to run migrations: %v", err)
+	}
+
+	cleanup := func() {
+		isoPool.Close()
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanCancel()
+		_, _ = adminPool.Exec(cleanCtx, fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", schemaName))
+		adminPool.Close()
+	}
+
+	return isoPool, cleanup
+}
+
+func TestWeekEndpointMidWeekDateAlignment(t *testing.T) {
+	pool, cleanup := setupBlocksTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	blockRepo := repository.NewBlockRepository(pool)
+	settingsRepo := repository.NewSettingsRepository(pool)
+	handler := handlers.NewBlockHandler(blockRepo, settingsRepo)
+
+	// Create a block on Thursday, 2026-11-19 (09:00 - 10:30 IST)
+	thursdayKolkata := "2026-11-19"
+	startUTC, _, _ := timezone.DayBoundsKolkata(thursdayKolkata)
+	block := &models.Block{
+		Title:   "Mid-week Architecture Review",
+		StartAt: startUTC.Add(3*time.Hour + 30*time.Minute), // 09:00 IST
+		EndAt:   startUTC.Add(5 * time.Hour),                // 10:30 IST
+		Status:  models.StatusPlanned,
+	}
+	if err := blockRepo.Create(ctx, block); err != nil {
+		t.Fatalf("failed to create block: %v", err)
+	}
+
+	// Mid-week dates to test:
+	// Wednesday 2026-11-18, Thursday 2026-11-19, Saturday 2026-11-21, Sunday 2026-11-22
+	testDates := []string{"2026-11-18", "2026-11-19", "2026-11-21", "2026-11-22"}
+
+	for _, dateQuery := range testDates {
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/blocks/week?date=%s", dateQuery), nil)
+		rr := httptest.NewRecorder()
+		handler.Week(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK for date %s, got %d: %s", dateQuery, rr.Code, rr.Body.String())
+		}
+
+		var res struct {
+			WeekStart  string `json:"week_start"`
+			WeekEnd    string `json:"week_end"`
+			AwakeHours float64 `json:"awake_hours"`
+			Days       []struct {
+				Date   string         `json:"date"`
+				Blocks []models.Block `json:"blocks"`
+			} `json:"days"`
+		}
+
+		if err := json.NewDecoder(rr.Body).Decode(&res); err != nil {
+			t.Fatalf("failed to decode response for date %s: %v", dateQuery, err)
+		}
+
+		// Assert week bounds: Monday 2026-11-16 to Sunday 2026-11-22
+		if res.WeekStart != "2026-11-16" {
+			t.Errorf("for query date %s: expected week_start '2026-11-16', got %s", dateQuery, res.WeekStart)
+		}
+		if res.WeekEnd != "2026-11-22" {
+			t.Errorf("for query date %s: expected week_end '2026-11-22', got %s", dateQuery, res.WeekEnd)
+		}
+		if len(res.Days) != 7 {
+			t.Fatalf("for query date %s: expected 7 days, got %d", dateQuery, len(res.Days))
+		}
+
+		// Days must be strictly Monday (index 0) to Sunday (index 6)
+		expectedDays := []string{
+			"2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19",
+			"2026-11-20", "2026-11-21", "2026-11-22",
+		}
+		for i, expectedDate := range expectedDays {
+			if res.Days[i].Date != expectedDate {
+				t.Errorf("day[%d] date mismatch: expected %s, got %s", i, expectedDate, res.Days[i].Date)
+			}
+		}
+
+		// Thursday (index 3) must contain our created block
+		thursdayBlocks := res.Days[3].Blocks
+		if len(thursdayBlocks) != 1 || thursdayBlocks[0].Title != "Mid-week Architecture Review" {
+			t.Errorf("expected 1 block on Thursday 2026-11-19, got %d blocks", len(thursdayBlocks))
+		}
+	}
+}
