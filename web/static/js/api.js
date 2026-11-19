@@ -103,4 +103,33 @@ export const api = {
     method: 'PUT',
     body: JSON.stringify(settings),
   }),
+
+  // Habits
+  getHabits: (dateStr) => apiRequest(`/api/habits?date=${encodeURIComponent(dateStr)}`),
+  getAllHabits: () => apiRequest('/api/habits/all'),
+  createHabit: (name) => apiRequest('/api/habits', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  }),
+  setHabitDone: (id, dateStr, done) => apiRequest(`/api/habits/${id}/done`, {
+    method: 'PUT',
+    body: JSON.stringify({ date: dateStr, done }),
+  }),
+  deactivateHabit: (id) => apiRequest(`/api/habits/${id}`, { method: 'DELETE' }),
+  activateHabit: (id) => apiRequest(`/api/habits/${id}/activate`, { method: 'POST' }),
+
+  // Sleep
+  getSleep: (dateStr) => apiRequest(`/api/sleep?date=${encodeURIComponent(dateStr)}`),
+  logSleep: (data) => apiRequest('/api/sleep', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  }),
+  getSleepSummary: (dateStr) => apiRequest(`/api/sleep/summary?date=${encodeURIComponent(dateStr)}`),
+
+  // Daily Reviews
+  getDayReview: (dateStr) => apiRequest(`/api/review/day?date=${encodeURIComponent(dateStr)}`),
+  closeDay: (data) => apiRequest('/api/review/day/close', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  }),
 };

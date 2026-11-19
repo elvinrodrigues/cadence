@@ -20,6 +20,9 @@ import {
   showDebtDrawer,
   showManageTemplatesModal,
   showCreateTemplateModal,
+  showSleepLogModal,
+  showManageHabitsModal,
+  showCloseDayModal,
 } from './components/modal.js';
 
 // Application State
@@ -29,6 +32,9 @@ const state = {
   weekStartDate: getMondayOfWeek(getTodayDateString()),
   categories: [],
   blocks: [],
+  habits: [],
+  sleepSummary: null,
+  todayReview: null,
   weekData: null,
   upcomingData: null,
   templates: [],
@@ -56,9 +62,12 @@ const elements = {
   upcomingView: document.getElementById('upcoming-view'),
 
   // Today View Controls
+  sleepWidgetContainer: document.getElementById('sleep-widget-container'),
+  habitsWidgetContainer: document.getElementById('habits-widget-container'),
   timelineContainer: document.getElementById('timeline-container'),
   emptyState: document.getElementById('empty-state'),
   addBlockBtn: document.getElementById('add-block-btn'),
+  dayCloseContainer: document.getElementById('day-close-container'),
 
   // Week View Controls
   weekGridContainer: document.getElementById('week-grid-container'),
@@ -329,13 +338,337 @@ async function refreshDebt() {
 
 async function refreshTimeline() {
   try {
-    const blocks = await api.getBlocksForDate(state.currentDate);
+    const [blocks, habits, sleepSummary, review] = await Promise.all([
+      api.getBlocksForDate(state.currentDate),
+      api.getHabits(state.currentDate).catch(() => []),
+      api.getSleepSummary(state.currentDate).catch(() => null),
+      api.getDayReview(state.currentDate).catch(() => null),
+    ]);
+
     state.blocks = blocks || [];
+    state.habits = habits || [];
+    state.sleepSummary = sleepSummary;
+    state.todayReview = review;
+
+    renderSleepWidget();
+    renderHabitsWidget();
     renderTimeline();
+    renderDayCloseBar();
   } catch (err) {
     showToast('Failed to load timeline', 'error');
   }
 }
+
+// ------------------------------------------
+// Sleep Widget
+// ------------------------------------------
+
+function renderSleepWidget() {
+  if (!elements.sleepWidgetContainer) return;
+
+  const summary = state.sleepSummary;
+  const todayLog = summary?.today_log;
+  const avgHours = summary?.avg_duration_hours;
+  const under6h = summary?.under_6h_count_7d;
+
+  if (todayLog) {
+    const sleepDur = todayLog.duration_hours.toFixed(1);
+    const qualityStars = '★'.repeat(todayLog.quality || 4) + '☆'.repeat(5 - (todayLog.quality || 4));
+    let gapText = '';
+    if (todayLog.target_gap_hours !== undefined && todayLog.target_gap_hours !== null) {
+      if (todayLog.target_gap_hours > 0) {
+        gapText = ` (+${todayLog.target_gap_hours.toFixed(1)}h vs target)`;
+      } else if (todayLog.target_gap_hours < 0) {
+        gapText = ` (${todayLog.target_gap_hours.toFixed(1)}h vs target)`;
+      } else {
+        gapText = ` (on target)`;
+      }
+    }
+
+    elements.sleepWidgetContainer.innerHTML = `
+      <div class="sleep-widget">
+        <div>
+          <div class="sleep-info-title">
+            <span>🌙 Sleep Logged: ${sleepDur}h</span>
+            <span style="color: #fbbf24; font-size: 0.8rem;">${qualityStars}</span>
+          </div>
+          <div class="sleep-info-sub">
+            ${formatTimeKolkata(todayLog.sleep_at)} – ${formatTimeKolkata(todayLog.wake_at)}${gapText}
+            ${avgHours ? ` • 7d avg: ${avgHours.toFixed(1)}h` : ''}
+            ${under6h > 0 ? ` • <span style="color: #f87171;">${under6h} day(s) &lt;6h</span>` : ''}
+          </div>
+        </div>
+        <button class="action-btn" id="btn-edit-sleep" style="padding: 4px 10px; font-size: 0.75rem;">
+          Edit
+        </button>
+      </div>
+    `;
+
+    elements.sleepWidgetContainer.querySelector('#btn-edit-sleep').onclick = () => {
+      openSleepModal(todayLog);
+    };
+  } else {
+    // Prompt to log sleep
+    elements.sleepWidgetContainer.innerHTML = `
+      <div class="sleep-widget is-prompt">
+        <div>
+          <div class="sleep-info-title">
+            <span>☀️ Morning Sleep Log</span>
+          </div>
+          <div class="sleep-info-sub">
+            Log last night's bedtime, wake time, and sleep quality
+          </div>
+        </div>
+        <button class="btn-primary" id="btn-log-sleep" style="padding: 6px 12px; font-size: 0.75rem;">
+          + Log Sleep
+        </button>
+      </div>
+    `;
+
+    elements.sleepWidgetContainer.querySelector('#btn-log-sleep').onclick = () => {
+      openSleepModal(null);
+    };
+  }
+}
+
+function openSleepModal(existingLog) {
+  showSleepLogModal({
+    defaultDate: state.currentDate,
+    targetBedtime: state.settings?.target_bedtime || '23:00',
+    targetWake: state.settings?.target_wake || '07:00',
+    existingLog,
+    onSave: async (logData) => {
+      try {
+        await api.logSleep(logData);
+        showToast('Sleep logged successfully', 'success');
+        const summary = await api.getSleepSummary(state.currentDate);
+        state.sleepSummary = summary;
+        renderSleepWidget();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+  });
+}
+
+// ------------------------------------------
+// Habits Widget
+// ------------------------------------------
+
+function renderHabitsWidget() {
+  if (!elements.habitsWidgetContainer) return;
+
+  const habits = state.habits || [];
+  const doneCount = habits.filter((h) => h.done).length;
+
+  let itemsHtml = '';
+  if (habits.length > 0) {
+    itemsHtml = habits.map((h) => {
+      return `
+        <div class="habit-row ${h.done ? 'is-done' : ''}" data-id="${h.id}">
+          <div class="habit-left">
+            <div class="habit-checkbox">${h.done ? '✓' : ''}</div>
+            <span class="habit-name">${escapeHTML(h.name)}</span>
+          </div>
+          <div class="habit-meta">
+            <span class="streak-badge" title="Consecutive days completed">🔥 ${h.streak}d</span>
+            <span class="hit-rate-badge" title="Hit rate since created">${h.hit_rate_pct}%</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } else {
+    itemsHtml = `
+      <div class="empty-desc" style="padding: 10px 0; font-size: 0.8rem;">
+        No active habits. Click "⚙️ Habits" to set up to 5 daily habits!
+      </div>
+    `;
+  }
+
+  elements.habitsWidgetContainer.innerHTML = `
+    <div class="habits-widget">
+      <div class="habits-header">
+        <div class="habits-title">
+          <span>Daily Habits</span>
+          <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">
+            (${doneCount}/${habits.length} done)
+          </span>
+        </div>
+        <button class="action-btn" id="btn-manage-habits" style="padding: 2px 8px; font-size: 0.72rem;">
+          ⚙️ Habits
+        </button>
+      </div>
+      <div class="habit-list">
+        ${itemsHtml}
+      </div>
+    </div>
+  `;
+
+  elements.habitsWidgetContainer.querySelector('#btn-manage-habits').onclick = () => {
+    openManageHabitsModal();
+  };
+
+  elements.habitsWidgetContainer.querySelectorAll('.habit-row').forEach((row) => {
+    row.onclick = async () => {
+      const id = parseInt(row.dataset.id, 10);
+      const habit = habits.find((h) => h.id === id);
+      if (!habit) return;
+      const newDone = !habit.done;
+
+      try {
+        await api.setHabitDone(id, state.currentDate, newDone);
+        const updated = await api.getHabits(state.currentDate);
+        state.habits = updated || [];
+        renderHabitsWidget();
+        showToast(newDone ? `Completed: ${habit.name}` : `Unchecked: ${habit.name}`);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+  });
+}
+
+async function openManageHabitsModal() {
+  try {
+    const allHabits = await api.getAllHabits();
+    showManageHabitsModal({
+      habits: allHabits || [],
+      onAdd: async (name) => {
+        try {
+          await api.createHabit(name);
+          showToast('Habit created', 'success');
+          const updated = await api.getHabits(state.currentDate);
+          state.habits = updated || [];
+          renderHabitsWidget();
+          openManageHabitsModal();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      },
+      onToggleActive: async (habit) => {
+        try {
+          if (habit.active) {
+            await api.deactivateHabit(habit.id);
+            showToast(`Paused "${habit.name}"`);
+          } else {
+            await api.activateHabit(habit.id);
+            showToast(`Activated "${habit.name}"`);
+          }
+          const updated = await api.getHabits(state.currentDate);
+          state.habits = updated || [];
+          renderHabitsWidget();
+          openManageHabitsModal();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      },
+    });
+  } catch (err) {
+    showToast('Failed to load habits: ' + err.message, 'error');
+  }
+}
+
+// ------------------------------------------
+// Day Close Review Bar
+// ------------------------------------------
+
+function renderDayCloseBar() {
+  if (!elements.dayCloseContainer) return;
+
+  const review = state.todayReview;
+  const leftoverBlocks = state.blocks.filter((b) => b.status === 'planned');
+
+  if (review) {
+    const stars = '★'.repeat(review.rating || 4) + '☆'.repeat(5 - (review.rating || 4));
+    elements.dayCloseContainer.innerHTML = `
+      <div class="day-close-bar" style="border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.05);">
+        <div>
+          <div style="font-weight: 700; font-size: 0.9rem; color: #22c55e; display: flex; align-items: center; gap: 6px;">
+            <span>✅ Day Closed</span>
+            <span style="color: #fbbf24; font-size: 0.85rem;">${stars}</span>
+          </div>
+          <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">
+            ${review.count_unresolved > 0 ? `<span style="color: #f87171;">${review.count_unresolved} unresolved block(s) • </span>` : ''}
+            ${review.wins ? `Wins: ${escapeHTML(review.wins)}` : 'Review submitted'}
+          </div>
+        </div>
+        <button class="action-btn" id="btn-reclose-day" style="padding: 4px 10px; font-size: 0.75rem;">
+          Edit Review
+        </button>
+      </div>
+    `;
+
+    elements.dayCloseContainer.querySelector('#btn-reclose-day').onclick = () => {
+      openCloseDayModal(review, leftoverBlocks);
+    };
+  } else {
+    elements.dayCloseContainer.innerHTML = `
+      <div class="day-close-bar">
+        <div>
+          <div style="font-weight: 700; font-size: 0.9rem; display: flex; align-items: center; gap: 6px;">
+            <span>🌙 Day Close Review</span>
+            ${leftoverBlocks.length > 0 ? `<span style="font-size: 0.75rem; color: #f87171; font-weight: 600;">(${leftoverBlocks.length} leftover)</span>` : ''}
+          </div>
+          <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">
+            Reflect on today's output, log wins & misses, and lock in daily accountability
+          </div>
+        </div>
+        <button class="btn-primary" id="btn-open-close-day" style="padding: 6px 14px; font-size: 0.78rem; background: #6366f1;">
+          Close Day
+        </button>
+      </div>
+    `;
+
+    elements.dayCloseContainer.querySelector('#btn-open-close-day').onclick = () => {
+      openCloseDayModal(null, leftoverBlocks);
+    };
+  }
+}
+
+function openCloseDayModal(existingReview, unresolvedBlocks) {
+  showCloseDayModal({
+    date: state.currentDate,
+    unresolvedBlocks,
+    existingReview,
+    onResolveBlock: async (block, action) => {
+      if (action === 'skip') {
+        showSkipReasonModal({
+          block,
+          onConfirm: async (reason) => {
+            await api.updateStatus(block.id, 'skipped', reason);
+            showToast('Resolved leftover block', 'success');
+            await refreshAllViews();
+            const updatedReview = await api.getDayReview(state.currentDate).catch(() => null);
+            state.todayReview = updatedReview;
+            const updatedLeftover = state.blocks.filter((b) => b.status === 'planned');
+            openCloseDayModal(state.todayReview, updatedLeftover);
+          },
+        });
+      } else {
+        await api.updateStatus(block.id, action);
+        showToast(`Marked ${action}: ${block.title}`, 'success');
+        await refreshAllViews();
+        const updatedReview = await api.getDayReview(state.currentDate).catch(() => null);
+        state.todayReview = updatedReview;
+        const updatedLeftover = state.blocks.filter((b) => b.status === 'planned');
+        openCloseDayModal(state.todayReview, updatedLeftover);
+      }
+    },
+    onSubmit: async (reviewData) => {
+      try {
+        await api.closeDay(reviewData);
+        showToast('Day closed! Great work today.', 'success');
+        await refreshAllViews();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    },
+  });
+}
+
+// ------------------------------------------
+// Timeline Blocks
+// ------------------------------------------
 
 function renderTimeline() {
   if (!elements.timelineContainer) return;

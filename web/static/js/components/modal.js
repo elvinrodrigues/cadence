@@ -562,3 +562,294 @@ export function showDebtDrawer({ debtBlocks, onResolve }) {
     });
   });
 }
+
+// 7. Sleep Log Modal
+export function showSleepLogModal({ defaultDate, targetBedtime, targetWake, existingLog, onSave }) {
+  let defaultSleepTime = targetBedtime || '23:00';
+  let defaultWakeTime = targetWake || '07:00';
+  let defaultQuality = 4;
+
+  if (existingLog) {
+    defaultSleepTime = formatTimeKolkata(existingLog.sleep_at);
+    defaultWakeTime = formatTimeKolkata(existingLog.wake_at);
+    defaultQuality = existingLog.quality || 4;
+  }
+
+  const starsHtml = [1, 2, 3, 4, 5].map((val) => `
+    <span class="star-item ${val <= defaultQuality ? 'active' : ''}" data-val="${val}">★</span>
+  `).join('');
+
+  const html = `
+    <div class="modal-header">
+      <h3 class="modal-title">🌙 Log Sleep for ${defaultDate}</h3>
+      <button class="btn-icon" id="modal-close-btn">&times;</button>
+    </div>
+    <form id="sleep-log-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="sleep-bedtime">Bedtime (IST)</label>
+          <input type="time" id="sleep-bedtime" class="form-input" value="${defaultSleepTime}" required>
+          <div class="form-hint">Time you slept</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sleep-waketime">Wake Time (IST)</label>
+          <input type="time" id="sleep-waketime" class="form-input" value="${defaultWakeTime}" required>
+          <div class="form-hint">Time you woke up</div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Sleep Quality (1 - 5 Stars)</label>
+        <div class="star-rating" id="sleep-quality-stars">
+          ${starsHtml}
+        </div>
+        <input type="hidden" id="sleep-quality-val" value="${defaultQuality}">
+      </div>
+
+      <div id="sleep-calc-feedback" class="form-hint" style="margin-bottom: 16px; font-weight: 600; color: var(--accent);"></div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="button" class="action-btn" id="modal-cancel-btn" style="flex: 1;">Cancel</button>
+        <button type="submit" class="btn-primary" style="flex: 2; justify-content: center;">Save Sleep Log</button>
+      </div>
+    </form>
+  `;
+
+  openModal(html, (content) => {
+    content.querySelector('#modal-close-btn').onclick = closeModal;
+    content.querySelector('#modal-cancel-btn').onclick = closeModal;
+
+    let currentQuality = defaultQuality;
+    const starContainer = content.querySelector('#sleep-quality-stars');
+    const qualityInput = content.querySelector('#sleep-quality-val');
+
+    starContainer.querySelectorAll('.star-item').forEach((star) => {
+      star.onclick = () => {
+        currentQuality = parseInt(star.dataset.val, 10);
+        qualityInput.value = currentQuality;
+        starContainer.querySelectorAll('.star-item').forEach((s) => {
+          const val = parseInt(s.dataset.val, 10);
+          if (val <= currentQuality) s.classList.add('active');
+          else s.classList.remove('active');
+        });
+      };
+    });
+
+    content.querySelector('#sleep-log-form').onsubmit = (e) => {
+      e.preventDefault();
+      const bedVal = content.querySelector('#sleep-bedtime').value;
+      const wakeVal = content.querySelector('#sleep-waketime').value;
+
+      // If bedtime is in clock terms later than wake, sleep started the previous evening
+      let sleepDate = defaultDate;
+      const [bh, bm] = bedVal.split(':').map(Number);
+      const [wh, wm] = wakeVal.split(':').map(Number);
+      if (bh * 60 + bm > wh * 60 + wm) {
+        sleepDate = addDays(defaultDate, -1);
+      }
+
+      const sleepAt = kolkataTimeToUTC(sleepDate, bedVal);
+      const wakeAt = kolkataTimeToUTC(defaultDate, wakeVal);
+
+      const dMins = Math.round((new Date(wakeAt) - new Date(sleepAt)) / 60000);
+      if (dMins < 60 || dMins > 960) {
+        showToast('Sleep duration must be between 1 and 16 hours', 'error');
+        return;
+      }
+
+      onSave({
+        date: defaultDate,
+        sleep_at: sleepAt,
+        wake_at: wakeAt,
+        quality: currentQuality,
+      });
+      closeModal();
+    };
+  });
+}
+
+// 8. Manage Habits Modal
+export function showManageHabitsModal({ habits, onAdd, onToggleActive }) {
+  const items = habits.map((h) => `
+    <div class="template-item ${!h.active ? 'is-inactive' : ''}" data-id="${h.id}">
+      <div>
+        <div style="font-weight: 600; font-size: 0.9rem;">${h.name}</div>
+        <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">
+          ${h.active ? 'Active habit' : 'Paused (logs preserved)'}
+        </div>
+      </div>
+      <div>
+        <button class="action-btn" data-action="toggle" data-id="${h.id}" style="padding: 4px 10px; font-size: 0.75rem;">
+          ${h.active ? 'Pause' : 'Activate'}
+        </button>
+      </div>
+    </div>
+  `).join('');
+
+  const activeCount = habits.filter((h) => h.active).length;
+
+  const html = `
+    <div class="modal-header">
+      <h3 class="modal-title">Daily Habits (${activeCount}/5 Active)</h3>
+      <button class="btn-icon" id="modal-close-btn">&times;</button>
+    </div>
+
+    ${activeCount < 5 ? `
+    <form id="add-habit-form" style="display: flex; gap: 8px; margin-bottom: 16px;">
+      <input type="text" id="habit-name-input" class="form-input" placeholder="e.g. Read 10 pages, Meditate" required autofocus>
+      <button type="submit" class="btn-primary" style="white-space: nowrap; padding: 0 14px;">+ Add</button>
+    </form>
+    ` : `
+    <div class="warning-box" style="margin-bottom: 16px; font-size: 0.8rem;">
+      ⚠️ Maximum 5 active habits reached. Pause an existing habit to add a new one.
+    </div>
+    `}
+
+    <div style="max-height: 50vh; overflow-y: auto; margin-bottom: 14px;">
+      ${items || '<div class="empty-desc">No habits created yet. Build daily consistency!</div>'}
+    </div>
+
+    <button type="button" class="action-btn" id="modal-cancel-btn" style="width: 100%; justify-content: center;">Done</button>
+  `;
+
+  openModal(html, (content) => {
+    content.querySelector('#modal-close-btn').onclick = closeModal;
+    content.querySelector('#modal-cancel-btn').onclick = closeModal;
+
+    const addForm = content.querySelector('#add-habit-form');
+    if (addForm) {
+      addForm.onsubmit = (e) => {
+        e.preventDefault();
+        const name = content.querySelector('#habit-name-input').value.trim();
+        if (name) {
+          closeModal();
+          onAdd(name);
+        }
+      };
+    }
+
+    content.querySelectorAll('[data-action="toggle"]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = parseInt(btn.dataset.id, 10);
+        const habit = habits.find((x) => x.id === id);
+        closeModal();
+        onToggleActive(habit);
+      };
+    });
+  });
+}
+
+// 9. Day Close Review Modal
+export function showCloseDayModal({ date, unresolvedBlocks, existingReview, onResolveBlock, onSubmit }) {
+  let defaultRating = existingReview ? existingReview.rating : 4;
+  let defaultWins = existingReview ? existingReview.wins : '';
+  let defaultMisses = existingReview ? existingReview.misses : '';
+
+  const starsHtml = [1, 2, 3, 4, 5].map((val) => `
+    <span class="star-item ${val <= defaultRating ? 'active' : ''}" data-val="${val}">★</span>
+  `).join('');
+
+  let leftoverWarning = '';
+  if (unresolvedBlocks && unresolvedBlocks.length > 0) {
+    const listHtml = unresolvedBlocks.map((b) => `
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(239, 68, 68, 0.2);">
+        <span style="font-size: 0.85rem; font-weight: 600;">${b.title}</span>
+        <div style="display: flex; gap: 4px;">
+          <button class="action-btn" data-action="done" data-id="${b.id}" style="padding: 2px 6px; font-size: 0.7rem;">✓ Done</button>
+          <button class="action-btn" data-action="skip" data-id="${b.id}" style="padding: 2px 6px; font-size: 0.7rem;">✗ Skip</button>
+        </div>
+      </div>
+    `).join('');
+
+    leftoverWarning = `
+      <div class="warning-box" style="margin-bottom: 16px; border-color: #ef4444; background: rgba(239, 68, 68, 0.1);">
+        <strong style="color: #f87171;">⚠️ ${unresolvedBlocks.length} Leftover Block(s)</strong>
+        <div style="font-size: 0.78rem; margin: 4px 0 8px 0; opacity: 0.9;">
+          You can resolve them now or proceed with day close (they will remain as red debt and receive 0 credit).
+        </div>
+        <div>${listHtml}</div>
+      </div>
+    `;
+  }
+
+  const html = `
+    <div class="modal-header">
+      <h3 class="modal-title">🌙 Close Day — ${date}</h3>
+      <button class="btn-icon" id="modal-close-btn">&times;</button>
+    </div>
+
+    ${leftoverWarning}
+
+    <form id="close-day-form">
+      <div class="form-group">
+        <label class="form-label">Day Rating (1 - 5 Stars)</label>
+        <div class="star-rating" id="review-stars">
+          ${starsHtml}
+        </div>
+        <input type="hidden" id="review-rating-val" value="${defaultRating}">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="review-wins">What went well today? (Wins)</label>
+        <textarea id="review-wins" class="form-textarea" rows="2" placeholder="e.g. Completed 3 DP problems, stayed focused">${defaultWins}</textarea>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="review-misses">What didn't go well / Lessons? (Misses)</label>
+        <textarea id="review-misses" class="form-textarea" rows="2" placeholder="e.g. Scrolled phone after lunch, started late">${defaultMisses}</textarea>
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px;">
+        <button type="button" class="action-btn" id="modal-cancel-btn" style="flex: 1;">Cancel</button>
+        <button type="submit" class="btn-primary" style="flex: 2; justify-content: center; background: #6366f1;">
+          ✓ Submit Day Close
+        </button>
+      </div>
+    </form>
+  `;
+
+  openModal(html, (content) => {
+    content.querySelector('#modal-close-btn').onclick = closeModal;
+    content.querySelector('#modal-cancel-btn').onclick = closeModal;
+
+    let currentRating = defaultRating;
+    const starContainer = content.querySelector('#review-stars');
+    const ratingInput = content.querySelector('#review-rating-val');
+
+    starContainer.querySelectorAll('.star-item').forEach((star) => {
+      star.onclick = () => {
+        currentRating = parseInt(star.dataset.val, 10);
+        ratingInput.value = currentRating;
+        starContainer.querySelectorAll('.star-item').forEach((s) => {
+          const val = parseInt(s.dataset.val, 10);
+          if (val <= currentRating) s.classList.add('active');
+          else s.classList.remove('active');
+        });
+      };
+    });
+
+    content.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = parseInt(btn.dataset.id, 10);
+        const action = btn.dataset.action;
+        const block = unresolvedBlocks.find((x) => x.id === id);
+        closeModal();
+        if (onResolveBlock) onResolveBlock(block, action);
+      };
+    });
+
+    content.querySelector('#close-day-form').onsubmit = (e) => {
+      e.preventDefault();
+      const wins = content.querySelector('#review-wins').value.trim();
+      const misses = content.querySelector('#review-misses').value.trim();
+
+      onSubmit({
+        date,
+        rating: currentRating,
+        wins,
+        misses,
+      });
+      closeModal();
+    };
+  });
+}
