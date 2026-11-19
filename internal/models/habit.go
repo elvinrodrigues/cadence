@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"cadence/internal/timezone"
 )
 
 const (
@@ -43,14 +45,14 @@ func (h *Habit) Validate() error {
 
 // CalculateStreakAndHitRate computes current streak and lifetime hit rate percentage.
 // - If today isn't ticked yet, count the streak from yesterday (streak kept, pending today).
-// - Hit rate denominator starts at the habit's created date up to asOfDateStr (inclusive, min 1 day).
+// - Hit rate denominator starts at the habit's created date (converted to Asia/Kolkata IST) up to asOfDateStr (inclusive, min 1 day).
 func CalculateStreakAndHitRate(createdAt time.Time, asOfDateStr string, logsByDate map[string]bool) (streak int, hitRate float64) {
 	asOfDate, err := time.Parse("2006-01-02", asOfDateStr)
 	if err != nil {
 		return 0, 0
 	}
 
-	createdDateStr := createdAt.Format("2006-01-02")
+	createdDateStr := timezone.FormatInKolkata(createdAt, "2006-01-02")
 	createdDate, err := time.Parse("2006-01-02", createdDateStr)
 	if err != nil {
 		createdDate = asOfDate

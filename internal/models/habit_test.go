@@ -95,4 +95,20 @@ func TestCalculateStreakAndHitRate(t *testing.T) {
 	if streak != 0 {
 		t.Errorf("expected streak 0 when yesterday was missed and today is unticked, got %d", streak)
 	}
+
+	// 5. Habit created at 02:00 IST (which is previous calendar day 20:30 UTC):
+	// Created: 2026-11-20 02:00:00 IST == 2026-11-19 20:30:00 UTC
+	// Evaluated asOfDateStr: "2026-11-20"
+	// Denominator must be 1 day (not 2 days from naive UTC format).
+	createdEarlyIST := time.Date(2026, 11, 19, 20, 30, 0, 0, time.UTC)
+	logsEarly := map[string]bool{
+		"2026-11-20": true,
+	}
+	streakEarly, hitRateEarly := CalculateStreakAndHitRate(createdEarlyIST, "2026-11-20", logsEarly)
+	if streakEarly != 1 {
+		t.Errorf("expected streak 1 for habit created at 02:00 IST, got %d", streakEarly)
+	}
+	if hitRateEarly != 100.0 {
+		t.Errorf("expected hit rate 100.0%% for habit created at 02:00 IST evaluated on same day, got %f", hitRateEarly)
+	}
 }
