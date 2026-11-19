@@ -1,6 +1,6 @@
 // Modal Dialog and Bottom-Sheet Controller
 
-import { kolkataTimeToUTC, formatTimeKolkata, getDurationMinutes } from '../timezone.js';
+import { kolkataTimeToUTC, formatTimeKolkata, getDurationMinutes, addDays } from '../timezone.js';
 import { showToast } from './toast.js';
 
 let activeBackdrop = null;
@@ -141,11 +141,11 @@ export function showCreateBlockModal({ categories, defaultDate, onSubmit }) {
       const endTime = endInput.value;
 
       const startAt = kolkataTimeToUTC(defaultDate, startTime);
-      const endAt = kolkataTimeToUTC(defaultDate, endTime);
-
-      if (new Date(endAt) <= new Date(startAt)) {
-        showToast('End time must be after start time', 'error');
-        return;
+      let endAt = kolkataTimeToUTC(defaultDate, endTime);
+      if (endTime <= startTime) {
+        // Crosses midnight: end time is on next day
+        const nextDay = addDays(defaultDate, 1);
+        endAt = kolkataTimeToUTC(nextDay, endTime);
       }
 
       onSubmit({
@@ -311,11 +311,11 @@ export function showMoveModal({ block, defaultDate, onMove, onDrop }) {
         const endVal = content.querySelector('#move-end').value;
 
         const newStartAt = kolkataTimeToUTC(dateVal, startVal);
-        const newEndAt = kolkataTimeToUTC(dateVal, endVal);
-
-        if (new Date(newEndAt) <= new Date(newStartAt)) {
-          showToast('End time must be after start time', 'error');
-          return;
+        let newEndAt = kolkataTimeToUTC(dateVal, endVal);
+        if (endVal <= startVal) {
+          // Crosses midnight: end time is on next day
+          const nextDay = addDays(dateVal, 1);
+          newEndAt = kolkataTimeToUTC(nextDay, endVal);
         }
 
         onMove(newStartAt, newEndAt);
@@ -497,8 +497,8 @@ export function showCreateTemplateModal({ categories, onSubmit }) {
       const startTime = content.querySelector('#tmpl-start').value;
       const endTime = content.querySelector('#tmpl-end').value;
 
-      if (endTime <= startTime) {
-        showToast('End time must be after start time', 'error');
+      if (endTime === startTime) {
+        showToast('Start time and end time cannot be equal', 'error');
         return;
       }
 

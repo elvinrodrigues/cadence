@@ -90,11 +90,19 @@ func TestTemplateValidation(t *testing.T) {
 		t.Errorf("expected error for duplicate weekday")
 	}
 
-	// End time before start time
+	// End time equal to start time
 	invalidTime := valid
 	invalidTime.StartTime = "11:00"
-	invalidTime.EndTime = "10:00"
+	invalidTime.EndTime = "11:00"
 	if err := invalidTime.Validate(); err == nil {
-		t.Errorf("expected error when end_time <= start_time")
+		t.Errorf("expected error when end_time == start_time")
+	}
+
+	// Midnight crossing template (23:00 to 00:30) is valid
+	validMidnight := valid
+	validMidnight.StartTime = "23:00"
+	validMidnight.EndTime = "00:30"
+	if err := validMidnight.Validate(); err != nil {
+		t.Errorf("expected midnight-crossing template to be valid, got: %v", err)
 	}
 }

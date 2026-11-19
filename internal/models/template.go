@@ -80,8 +80,8 @@ func (t *Template) Validate() error {
 		return fmt.Errorf("invalid end_time format (expected HH:MM): %w", err)
 	}
 
-	if !et.After(st) {
-		return errors.New("end_time must be after start_time")
+	if st == et {
+		return errors.New("start_time and end_time cannot be equal")
 	}
 
 	return nil

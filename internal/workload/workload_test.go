@@ -13,6 +13,11 @@ func TestCalculateAwakeHours(t *testing.T) {
 		t.Errorf("expected 16.0h, got %f", h)
 	}
 
+	// 07:00 to 00:30 (bedtime after midnight) -> 17.5 hours
+	if h := CalculateAwakeHours("07:00", "00:30"); h != 17.5 {
+		t.Errorf("expected 17.5h for wake 07:00 and bedtime 00:30, got %f", h)
+	}
+
 	// 08:30 to 00:30 (next day midnight cross) -> 16 hours
 	if h := CalculateAwakeHours("08:30", "00:30"); h != 16.0 {
 		t.Errorf("expected 16.0h, got %f", h)
@@ -154,5 +159,67 @@ func TestCalculateDayWorkloadExclusionsAndWarnings(t *testing.T) {
 	workloadLowBuffer := CalculateDayWorkload("2026-11-19", []models.Block{b1, b2, b3, b4, b5, b6}, 16.0)
 	if !workloadLowBuffer.HasBufferWarning {
 		t.Errorf("expected low buffer warning when buffer is < 20%%")
+	}
+}
+
+func TestMidnightCrossingBlocks(t *testing.T) {
+	// Block starts at 23:30 and ends at 00:30 (crosses midnight, 60 minutes)
+	t0 := time.Date(2026, 11, 19, 23, 30, 0, 0, time.UTC)
+	studyCat := "Study/DSA"
+
+	b1 := models.Block{
+		ID:           10,
+		Title:        "Late Night DSA",
+		CategoryName: &studyCat,
+		StartAt:      t0,
+		EndAt:        t0.Add(60 * time.Minute), // ends 00:30 on Nov 20
+		Status:       models.StatusPlanned,
+	}
+
+	// Awake window with wake 07:00 and bedtime 00:30 is 17.5h
+	awakeHours := CalculateAwakeHours("07:00", "00:30")
+	if awakeHours != 17.5 {
+		t.Fatalf("expected 17.5 awake hours, got %f", awakeHours)
+	}
+
+	workload := CalculateDayWorkload("2026-11-19", []models.Block{b1}, awakeHours)
+
+	if workload.FocusHours != 1.0 {
+		t.Errorf("expected 1.0 focus hour, got %f", workload.FocusHours)
+	}
+	if workload.TotalScheduledHours != 1.0 {
+		t.Errorf("expected 1.0 total scheduled hour, got %f", workload.TotalScheduledHours)
+	}
+	if workload.BufferHours != 16.5 {
+		t.Errorf("expected 16.5 buffer hours, got %f", workload.BufferHours)
+	}
+
+	// Two overlapping blocks that cross midnight
+	// bA: 23:00 - 00:15 (75m)
+	// bB: 23:45 - 00:45 (60m)
+	// Merged: 23:00 - 00:45 (105m = 1.75h -> rounds to 1.8h)
+	bA := models.Block{
+		ID:           21,
+		Title:        "Block A",
+		CategoryName: &studyCat,
+		StartAt:      t0.Add(-30 * time.Minute), // 23:00
+		EndAt:        t0.Add(45 * time.Minute),  // 00:15
+		Status:       models.StatusPlanned,
+	}
+	bB := models.Block{
+		ID:           22,
+		Title:        "Block B",
+		CategoryName: &studyCat,
+		StartAt:      t0.Add(15 * time.Minute), // 23:45
+		EndAt:        t0.Add(75 * time.Minute), // 00:45
+		Status:       models.StatusPlanned,
+	}
+
+	wlOverlap := CalculateDayWorkload("2026-11-19", []models.Block{bA, bB}, awakeHours)
+	if wlOverlap.FocusHours != 1.8 {
+		t.Errorf("expected 1.8 merged focus hours, got %f", wlOverlap.FocusHours)
+	}
+	if len(wlOverlap.OverlappingBlockIDs) != 2 {
+		t.Errorf("expected 2 overlapping block IDs, got %d", len(wlOverlap.OverlappingBlockIDs))
 	}
 }

@@ -241,6 +241,11 @@ func (r *TemplateRepository) ApplyTemplates(ctx context.Context, weekStartKolkat
 				continue
 			}
 
+			// Handle blocks that cross midnight
+			if !endLocal.After(startLocal) {
+				endLocal = endLocal.AddDate(0, 0, 1)
+			}
+
 			startUTC := startLocal.UTC()
 			endUTC := endLocal.UTC()
 

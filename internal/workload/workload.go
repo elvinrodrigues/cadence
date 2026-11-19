@@ -53,9 +53,19 @@ func MergeIntervals(intervals []TimeInterval) []TimeInterval {
 }
 
 // CalculateAwakeHours computes awake window from wake and bedtime strings (e.g. "07:00" and "23:00").
+// If target_bedtime is after midnight (bedtime <= wake in clock terms), it adds 24h to bedtime.
 func CalculateAwakeHours(wakeStr, bedtimeStr string) float64 {
-	wakeT, err1 := time.Parse("15:04", wakeStr[:5])
-	bedT, err2 := time.Parse("15:04", bedtimeStr[:5])
+	wakeStr = strings.TrimSpace(wakeStr)
+	bedtimeStr = strings.TrimSpace(bedtimeStr)
+	if len(wakeStr) > 5 {
+		wakeStr = wakeStr[:5]
+	}
+	if len(bedtimeStr) > 5 {
+		bedtimeStr = bedtimeStr[:5]
+	}
+
+	wakeT, err1 := time.Parse("15:04", wakeStr)
+	bedT, err2 := time.Parse("15:04", bedtimeStr)
 	if err1 != nil || err2 != nil {
 		return 16.0 // Default fallback: 16 hours
 	}
@@ -63,11 +73,12 @@ func CalculateAwakeHours(wakeStr, bedtimeStr string) float64 {
 	wakeMins := wakeT.Hour()*60 + wakeT.Minute()
 	bedMins := bedT.Hour()*60 + bedT.Minute()
 
-	diffMins := bedMins - wakeMins
-	if diffMins <= 0 {
-		diffMins += 24 * 60 // crosses midnight
+	// If bedtime <= wake in clock terms, bedtime is after midnight (add 24h)
+	if bedMins <= wakeMins {
+		bedMins += 24 * 60
 	}
 
+	diffMins := bedMins - wakeMins
 	return float64(diffMins) / 60.0
 }
 
