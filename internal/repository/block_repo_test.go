@@ -329,3 +329,63 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 		t.Errorf("expected ErrMaxMovesExceeded, got: %v", err)
 	}
 }
+
+func TestDeleteBlockAtomicTombstone(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	templateRepo := repository.NewTemplateRepository(pool)
+	blockRepo := repository.NewBlockRepository(pool)
+
+	// Create a template
+	tmpl := &models.Template{
+		Title:     "Morning Workout",
+		Weekdays:  []int{1},
+		StartTime: "07:00",
+		EndTime:   "08:00",
+		Active:    true,
+	}
+	if err := templateRepo.Create(ctx, tmpl); err != nil {
+		t.Fatalf("failed to create template: %v", err)
+	}
+
+	// Insert a block linked to this template
+	tDate := "2026-11-23"
+	now := time.Now().UTC()
+	b := &models.Block{
+		Title:        "Morning Workout",
+		StartAt:      now.Add(24 * time.Hour),
+		EndAt:        now.Add(25 * time.Hour),
+		Status:       models.StatusPlanned,
+		TemplateID:   &tmpl.ID,
+		TemplateDate: &tDate,
+	}
+	if err := blockRepo.Create(ctx, b); err != nil {
+		t.Fatalf("failed to create block: %v", err)
+	}
+
+	// Delete block in one atomic transaction
+	if err := blockRepo.Delete(ctx, b.ID); err != nil {
+		t.Fatalf("failed to delete block: %v", err)
+	}
+
+	// 1. Assert block no longer exists in blocks table
+	_, err := blockRepo.GetByID(ctx, b.ID)
+	if !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("expected ErrNotFound for deleted block, got: %v", err)
+	}
+
+	// 2. Assert tombstone was committed to template_skips in same transaction
+	var count int
+	err = pool.QueryRow(ctx, "SELECT COUNT(*) FROM template_skips WHERE template_id = $1 AND template_date = $2", tmpl.ID, tDate).Scan(&count)
+	if err != nil {
+		t.Fatalf("failed to query template_skips: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("expected 1 tombstone in template_skips, got %d", count)
+	}
+}

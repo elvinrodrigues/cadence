@@ -232,10 +232,16 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 	return r.GetByID(ctx, id)
 }
 
-// Delete removes a block by ID. If the block was generated from a template,
-// it records a tombstone in template_skips so ApplyTemplates will not regenerate it.
+// Delete removes a block by ID and inserts a tombstone in template_skips in ONE atomic transaction.
 func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	now := time.Now().UTC()
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin delete transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
 	var templateID *int64
 	var templateDate *string
 
@@ -244,7 +250,7 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 		WHERE id = $1
 		RETURNING template_id, template_date::text
 	`
-	err := r.pool.QueryRow(ctx, query, id).Scan(&templateID, &templateDate)
+	err = tx.QueryRow(ctx, query, id).Scan(&templateID, &templateDate)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -258,7 +264,13 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 			VALUES ($1, $2, $3)
 			ON CONFLICT (template_id, template_date) DO NOTHING
 		`
-		_, _ = r.pool.Exec(ctx, skipQuery, *templateID, *templateDate, now)
+		if _, err := tx.Exec(ctx, skipQuery, *templateID, *templateDate, now); err != nil {
+			return fmt.Errorf("failed to insert template tombstone: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit delete transaction: %w", err)
 	}
 
 	return nil
