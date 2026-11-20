@@ -32,3 +32,14 @@ func TestConfigProductionRequiresHash(t *testing.T) {
 		t.Fatalf("expected error when AUTH_PASSWORD_HASH is missing in production")
 	}
 }
+
+func TestConfigProductionRejectsDevHash(t *testing.T) {
+	os.Clearenv()
+	os.Setenv("APP_ENV", "production")
+	os.Setenv("AUTH_PASSWORD_HASH", DevPasswordHash)
+
+	_, err := Load()
+	if err == nil {
+		t.Fatalf("expected error when production uses the public demo hash")
+	}
+}

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// DevPasswordHash is the bcrypt hash of the public demo password "password123".
+// It is only acceptable outside production.
+const DevPasswordHash = "$2a$10$9799VLD4tTLkY3sr0G.wNujcNEpPyP4gtMj6AXzoRra88TmosrjMG"
+
 type Config struct {
 	Port                 string
 	AppEnv               string
@@ -32,8 +36,11 @@ func Load() (*Config, error) {
 		if cfg.AppEnv == "production" {
 			return nil, fmt.Errorf("AUTH_PASSWORD_HASH environment variable is required in production")
 		}
-		// Default dev hash for "password123"
-		cfg.AuthPasswordHash = "$2a$10$9799VLD4tTLkY3sr0G.wNujcNEpPyP4gtMj6AXzoRra88TmosrjMG"
+		cfg.AuthPasswordHash = DevPasswordHash
+	}
+
+	if cfg.AppEnv == "production" && cfg.AuthPasswordHash == DevPasswordHash {
+		return nil, fmt.Errorf("AUTH_PASSWORD_HASH is the public demo hash; generate your own with: go run cmd/hash/main.go <password>")
 	}
 
 	return cfg, nil
