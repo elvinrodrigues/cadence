@@ -1,6 +1,7 @@
 // Main Application Controller (Vanilla JS ES Module)
 
 import { api } from './api.js';
+import { escapeHTML } from './html.js';
 import {
   getTodayDateString,
   formatDateFriendly,
@@ -119,6 +120,9 @@ function updateClock() {
 
 function showLoginView() {
   state.authenticated = false;
+  if (window.location.pathname !== '/login') {
+    window.history.replaceState(null, '', '/login');
+  }
   if (elements.loginView) elements.loginView.style.display = 'flex';
   if (elements.mainView) elements.mainView.style.display = 'none';
   if (elements.debtBadge) elements.debtBadge.style.display = 'none';
@@ -127,6 +131,9 @@ function showLoginView() {
 
 function showMainView() {
   state.authenticated = true;
+  if (window.location.pathname === '/login') {
+    window.history.replaceState(null, '', '/');
+  }
   if (elements.loginView) elements.loginView.style.display = 'none';
   if (elements.mainView) elements.mainView.style.display = 'block';
   if (elements.debtBadge) elements.debtBadge.style.display = state.debtCount > 0 ? 'inline-flex' : 'none';
@@ -472,7 +479,7 @@ function renderHabitsWidget() {
           </div>
           <div class="habit-meta">
             <span class="streak-badge" title="Consecutive days completed">🔥 ${h.streak}d</span>
-            <span class="hit-rate-badge" title="Hit rate since created">${h.hit_rate_pct}%</span>
+            <span class="hit-rate-badge" title="Hit rate since created">${Math.round(h.hit_rate ?? 0)}%</span>
           </div>
         </div>
       `;
@@ -748,7 +755,7 @@ function createBlockCard(block, nextBlockId) {
 
     <div class="block-meta">
       <span class="cat-pill">
-        <span class="cat-dot" style="background-color: ${block.category_color || '#6366f1'}"></span>
+        <span class="cat-dot" style="background-color: ${escapeHTML(block.category_color || '#6366f1')}"></span>
         ${escapeHTML(block.category_name || 'General')}
       </span>
       ${movePill}
@@ -932,7 +939,7 @@ function renderWeekView() {
         return `
           <div class="week-block-card is-${b.status} ${isOverlap ? 'has-overlap' : ''}"
                data-block-id="${b.id}"
-               style="border-left: 3px solid ${b.category_color || '#6366f1'};">
+               style="border-left: 3px solid ${escapeHTML(b.category_color || '#6366f1')};">
             <div class="week-block-header">
               <span class="week-block-time">${timeStr} (${durationStr})</span>
               <span class="tag-status ${b.status}" style="font-size: 0.62rem; padding: 1px 4px;">${b.status}</span>
@@ -1065,7 +1072,7 @@ function renderUpcomingView() {
               <div class="agenda-block-title">${escapeHTML(b.title)}</div>
               <div class="agenda-block-meta">
                 <span class="cat-pill" style="font-size: 0.7rem;">
-                  <span class="cat-dot" style="background-color: ${b.category_color || '#6366f1'}"></span>
+                  <span class="cat-dot" style="background-color: ${escapeHTML(b.category_color || '#6366f1')}"></span>
                   ${escapeHTML(b.category_name || 'General')}
                 </span>
                 ${b.move_count > 0 ? `<span class="move-pill" style="font-size: 0.65rem;">Moved ${b.move_count}/2</span>` : ''}
@@ -1181,16 +1188,6 @@ async function openTemplatesModal() {
   } catch (err) {
     showToast('Failed to load templates: ' + err.message, 'error');
   }
-}
-
-function escapeHTML(str) {
-  if (!str) return '';
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }
 
 // Start app on DOMContentLoaded

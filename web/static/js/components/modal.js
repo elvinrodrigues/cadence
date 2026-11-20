@@ -2,6 +2,7 @@
 
 import { kolkataTimeToUTC, formatTimeKolkata, getDurationMinutes, addDays } from '../timezone.js';
 import { showToast } from './toast.js';
+import { escapeHTML } from '../html.js';
 
 let activeBackdrop = null;
 
@@ -48,8 +49,8 @@ export function showCreateBlockModal({ categories, defaultDate, onSubmit }) {
   const categoryChips = categories.map((cat, idx) => `
     <input type="radio" id="cat-${cat.id}" name="category_id" value="${cat.id}" class="chip-radio" ${idx === 0 ? 'checked' : ''}>
     <label for="cat-${cat.id}" class="chip-label">
-      <span class="cat-dot" style="background-color: ${cat.color}"></span>
-      ${cat.name}
+      <span class="cat-dot" style="background-color: ${escapeHTML(cat.color)}"></span>
+      ${escapeHTML(cat.name)}
     </label>
   `).join('');
 
@@ -186,7 +187,7 @@ export function showSkipReasonModal({ block, onConfirm }) {
       <button class="btn-icon" id="modal-close-btn">&times;</button>
     </div>
     <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 14px;">
-      Accountability requires honesty: Why did <strong>${block.title}</strong> not happen?
+      Accountability requires honesty: Why did <strong>${escapeHTML(block.title)}</strong> not happen?
     </div>
     <form id="skip-reason-form">
       <div class="radio-list">
@@ -258,7 +259,7 @@ export function showMoveModal({ block, defaultDate, onMove, onDrop }) {
     } else {
       infoNote = `
         <div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 14px;">
-          Rescheduling <strong>${block.title}</strong> (Move ${moveCount + 1} of 2 permitted within 24h).
+          Rescheduling <strong>${escapeHTML(block.title)}</strong> (Move ${moveCount + 1} of 2 permitted within 24h).
         </div>
       `;
     }
@@ -335,8 +336,8 @@ export function showManageTemplatesModal({ templates, categories, onAdd, onToggl
       <div class="template-item ${!t.active ? 'is-inactive' : ''}" data-id="${t.id}">
         <div>
           <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-            <span class="cat-dot" style="background-color: ${t.category_color || '#6366f1'}"></span>
-            <strong>${t.title}</strong>
+            <span class="cat-dot" style="background-color: ${escapeHTML(t.category_color || '#6366f1')}"></span>
+            <strong>${escapeHTML(t.title)}</strong>
           </div>
           <div style="font-size: 0.75rem; color: var(--text-secondary);">
             ${daysStr} • ${t.start_time}–${t.end_time}
@@ -413,8 +414,8 @@ export function showCreateTemplateModal({ categories, onSubmit }) {
   const categoryChips = categories.map((cat, idx) => `
     <input type="radio" id="tmpl-cat-${cat.id}" name="category_id" value="${cat.id}" class="chip-radio" ${idx === 0 ? 'checked' : ''}>
     <label for="tmpl-cat-${cat.id}" class="chip-label">
-      <span class="cat-dot" style="background-color: ${cat.color}"></span>
-      ${cat.name}
+      <span class="cat-dot" style="background-color: ${escapeHTML(cat.color)}"></span>
+      ${escapeHTML(cat.name)}
     </label>
   `).join('');
 
@@ -521,12 +522,12 @@ export function showDebtDrawer({ debtBlocks, onResolve }) {
     <div class="debt-item" data-id="${b.id}">
       <div class="debt-item-header">
         <span class="cat-pill">
-          <span class="cat-dot" style="background-color: ${b.category_color || '#6366f1'}"></span>
-          ${b.category_name || 'General'}
+          <span class="cat-dot" style="background-color: ${escapeHTML(b.category_color || '#6366f1')}"></span>
+          ${escapeHTML(b.category_name || 'General')}
         </span>
         <span class="debt-item-time">Overdue (${formatTimeKolkata(b.start_at)} – ${formatTimeKolkata(b.end_at)})</span>
       </div>
-      <div class="block-title" style="font-size: 0.95rem;">${b.title}</div>
+      <div class="block-title" style="font-size: 0.95rem;">${escapeHTML(b.title)}</div>
       <div class="block-actions" style="margin-top: 10px;">
         <button class="action-btn btn-done" data-action="done" data-id="${b.id}">✓ Done</button>
         <button class="action-btn btn-partial" data-action="partial" data-id="${b.id}">½ Partial</button>
@@ -673,7 +674,7 @@ export function showManageHabitsModal({ habits, onAdd, onToggleActive }) {
   const items = habits.map((h) => `
     <div class="template-item ${!h.active ? 'is-inactive' : ''}" data-id="${h.id}">
       <div>
-        <div style="font-weight: 600; font-size: 0.9rem;">${h.name}</div>
+        <div style="font-weight: 600; font-size: 0.9rem;">${escapeHTML(h.name)}</div>
         <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">
           ${h.active ? 'Active habit' : 'Paused (logs preserved)'}
         </div>
@@ -753,7 +754,7 @@ export function showCloseDayModal({ date, unresolvedBlocks, existingReview, onRe
   if (unresolvedBlocks && unresolvedBlocks.length > 0) {
     const listHtml = unresolvedBlocks.map((b) => `
       <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(239, 68, 68, 0.2);">
-        <span style="font-size: 0.85rem; font-weight: 600;">${b.title}</span>
+        <span style="font-size: 0.85rem; font-weight: 600;">${escapeHTML(b.title)}</span>
         <div style="display: flex; gap: 4px;">
           <button class="action-btn" data-action="done" data-id="${b.id}" style="padding: 2px 6px; font-size: 0.7rem;">✓ Done</button>
           <button class="action-btn" data-action="skip" data-id="${b.id}" style="padding: 2px 6px; font-size: 0.7rem;">✗ Skip</button>
