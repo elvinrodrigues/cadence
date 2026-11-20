@@ -19,9 +19,16 @@ type Config struct {
 	RateLimitLoginMax    int
 	RateLimitLoginWindow time.Duration
 	TrustedProxy         bool
+	ClientIPHeader       string
+	TrustedProxyHops     int
 }
 
 func Load() (*Config, error) {
+	hops := getEnvInt("TRUSTED_PROXY_HOPS", 1)
+	if hops < 1 {
+		hops = 1
+	}
+
 	cfg := &Config{
 		Port:                 getEnv("PORT", "8080"),
 		AppEnv:               getEnv("APP_ENV", "development"),
@@ -30,6 +37,8 @@ func Load() (*Config, error) {
 		RateLimitLoginMax:    getEnvInt("RATE_LIMIT_LOGIN_MAX", 5),
 		RateLimitLoginWindow: 15 * time.Minute,
 		TrustedProxy:         getEnvBool("TRUSTED_PROXY", false),
+		ClientIPHeader:       getEnv("CLIENT_IP_HEADER", ""),
+		TrustedProxyHops:     hops,
 	}
 
 	if cfg.AuthPasswordHash == "" {

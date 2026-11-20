@@ -49,29 +49,140 @@ func TestIPRateLimiterReset(t *testing.T) {
 }
 
 func TestExtractClientIP(t *testing.T) {
-	req := httptest.NewRequest("GET", "/api/auth/login", nil)
-	req.RemoteAddr = "203.0.113.195:44321"
-	req.Header.Set("X-Forwarded-For", "198.51.100.1, 192.0.2.1")
-	req.Header.Set("X-Real-IP", "198.51.100.2")
-
-	// Untrusted proxy (default): must ignore headers and return RemoteAddr host
-	untrustedIP := ExtractClientIP(req, false)
-	if untrustedIP != "203.0.113.195" {
-		t.Errorf("expected 203.0.113.195 when trustedProxy=false, got %s", untrustedIP)
+	tests := []struct {
+		name       string
+		remoteAddr string
+		headers    map[string]string
+		cfg        ClientIPConfig
+		expected   string
+	}{
+		{
+			name:       "untrusted ignores headers",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"X-Forwarded-For": "198.51.100.1, 192.0.2.1",
+				"X-Real-IP":       "198.51.100.2",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: false,
+				Hops:         1,
+			},
+			expected: "203.0.113.195",
+		},
+		{
+			name:       "trusted + hops=1 picks the rightmost XFF entry",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"X-Forwarded-For": "198.51.100.1, 192.0.2.1",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: true,
+				Hops:         1,
+			},
+			expected: "192.0.2.1",
+		},
+		{
+			name:       "hops=2 picks second from right",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"X-Forwarded-For": "198.51.100.1, 192.0.2.1, 192.0.2.2",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: true,
+				Hops:         2,
+			},
+			expected: "192.0.2.1",
+		},
+		{
+			name:       "spoofed leftmost entry is ignored",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"X-Forwarded-For": "1.1.1.1, 198.51.100.1, 192.0.2.1",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: true,
+				Hops:         1,
+			},
+			expected: "192.0.2.1",
+		},
+		{
+			name:       "header mode returns the header value",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"True-Client-IP":  "198.51.100.5",
+				"X-Forwarded-For": "192.0.2.1",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: true,
+				Header:       "True-Client-IP",
+				Hops:         1,
+			},
+			expected: "198.51.100.5",
+		},
+		{
+			name:       "header mode with garbage value falls back to RemoteAddr",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"True-Client-IP":  "not-an-ip",
+				"X-Forwarded-For": "192.0.2.1",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: true,
+				Header:       "True-Client-IP",
+				Hops:         1,
+			},
+			expected: "203.0.113.195",
+		},
+		{
+			name:       "X-Real-IP is ignored",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"X-Real-IP": "198.51.100.2",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: true,
+				Hops:         1,
+			},
+			expected: "203.0.113.195",
+		},
+		{
+			name:       "hops larger than the list falls back to RemoteAddr",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"X-Forwarded-For": "192.0.2.1",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: true,
+				Hops:         3,
+			},
+			expected: "203.0.113.195",
+		},
+		{
+			name:       "empty XFF falls back to RemoteAddr",
+			remoteAddr: "203.0.113.195:44321",
+			headers: map[string]string{
+				"X-Forwarded-For": "   ,   ",
+			},
+			cfg: ClientIPConfig{
+				TrustedProxy: true,
+				Hops:         1,
+			},
+			expected: "203.0.113.195",
+		},
 	}
 
-	// Trusted proxy: must extract client IP from X-Forwarded-For
-	trustedIP := ExtractClientIP(req, true)
-	if trustedIP != "198.51.100.1" {
-		t.Errorf("expected 198.51.100.1 when trustedProxy=true, got %s", trustedIP)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/api/auth/login", nil)
+			req.RemoteAddr = tt.remoteAddr
+			for k, v := range tt.headers {
+				req.Header.Set(k, v)
+			}
 
-	// Trusted proxy fallback to X-Real-IP when X-Forwarded-For is absent
-	reqNoXFF := httptest.NewRequest("GET", "/api/auth/login", nil)
-	reqNoXFF.RemoteAddr = "203.0.113.195:44321"
-	reqNoXFF.Header.Set("X-Real-IP", "198.51.100.2")
-	realIP := ExtractClientIP(reqNoXFF, true)
-	if realIP != "198.51.100.2" {
-		t.Errorf("expected 198.51.100.2, got %s", realIP)
+			actual := ExtractClientIP(req, tt.cfg)
+			if actual != tt.expected {
+				t.Errorf("expected %s, got %s", tt.expected, actual)
+			}
+		})
 	}
 }

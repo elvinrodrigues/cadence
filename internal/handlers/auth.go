@@ -36,7 +36,11 @@ type loginRequest struct {
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
-	ip := ExtractClientIP(r, h.cfg.TrustedProxy)
+	ip := ExtractClientIP(r, ClientIPConfig{
+		TrustedProxy: h.cfg.TrustedProxy,
+		Header:       h.cfg.ClientIPHeader,
+		Hops:         h.cfg.TrustedProxyHops,
+	})
 	if !h.limiter.Allow(ip) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{
 			"error": "too many login attempts; please try again later",

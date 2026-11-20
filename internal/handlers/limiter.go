@@ -84,29 +84,54 @@ func (l *IPRateLimiter) cleanup() {
 	}
 }
 
-// ExtractClientIP extracts the client's IP.
-// When trustedProxy is true, it inspects X-Forwarded-For and X-Real-IP headers.
-// When false (default), it strictly parses RemoteAddr to prevent header spoofing.
-func ExtractClientIP(r *http.Request, trustedProxy bool) string {
-	if trustedProxy {
-		xff := r.Header.Get("X-Forwarded-For")
-		if xff != "" {
-			parts := strings.Split(xff, ",")
-			clientIP := strings.TrimSpace(parts[0])
-			if clientIP != "" {
-				return clientIP
-			}
-		}
+type ClientIPConfig struct {
+	TrustedProxy bool
+	Header       string
+	Hops         int
+}
 
-		xri := strings.TrimSpace(r.Header.Get("X-Real-IP"))
-		if xri != "" {
-			return xri
+// ExtractClientIP extracts the client's IP.
+//  1. If !cfg.TrustedProxy: return host part of r.RemoteAddr.
+//  2. If cfg.Header != "": return canonical net.ParseIP value or fall back to RemoteAddr.
+//  3. Else use X-Forwarded-For: split on ",", trim parts, drop empty parts.
+//     IP is at len(parts) - cfg.Hops. If out of range or invalid, fall back to RemoteAddr.
+//  4. Never read X-Real-IP.
+func ExtractClientIP(r *http.Request, cfg ClientIPConfig) string {
+	if !cfg.TrustedProxy {
+		return remoteAddrHost(r.RemoteAddr)
+	}
+
+	if cfg.Header != "" {
+		val := strings.TrimSpace(r.Header.Get(cfg.Header))
+		if ip := net.ParseIP(val); ip != nil {
+			return ip.String()
+		}
+		return remoteAddrHost(r.RemoteAddr)
+	}
+
+	xff := r.Header.Get("X-Forwarded-For")
+	var parts []string
+	for _, p := range strings.Split(xff, ",") {
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" {
+			parts = append(parts, trimmed)
 		}
 	}
 
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	idx := len(parts) - cfg.Hops
+	if idx >= 0 && idx < len(parts) {
+		if ip := net.ParseIP(parts[idx]); ip != nil {
+			return ip.String()
+		}
+	}
+
+	return remoteAddrHost(r.RemoteAddr)
+}
+
+func remoteAddrHost(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
 	if err == nil {
 		return host
 	}
-	return r.RemoteAddr
+	return remoteAddr
 }
