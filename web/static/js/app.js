@@ -948,9 +948,18 @@ function freeSlotLabel(gap) {
   return `Free ${minutesToHHMM(gap.start)}–${minutesToHHMM(gap.end)} · ${formatSpan(gap.end - gap.start)} · plan a block`;
 }
 
-function planInGap(gap) {
-  const start = ceilTo(gap.start, 15);
-  const end = Math.min(gap.end, start + 90);
+const DEFAULT_BLOCK_MIN = 60;
+
+// A 1-hour slot inside `gap`, starting at `atMin` snapped to 15 minutes (or the gap start).
+function slotInGap(gap, atMin = gap.start) {
+  const first = ceilTo(gap.start, 15);
+  const last = Math.max(first, gap.end - Math.min(DEFAULT_BLOCK_MIN, gap.end - first));
+  const start = Math.min(last, Math.max(first, Math.round(atMin / 15) * 15));
+  return { start, end: Math.min(gap.end, start + DEFAULT_BLOCK_MIN) };
+}
+
+function planInGap(gap, atMin) {
+  const { start, end } = slotInGap(gap, atMin);
   promptCreateBlock(state.viewDate, minutesToHHMM(start), minutesToHHMM(end));
 }
 
@@ -1062,6 +1071,12 @@ function renderTimelineGrid() {
   lane.className = 'tg-lane';
   grid.appendChild(lane);
 
+  // Hover preview of the 1-hour slot a click would create.
+  const ghost = document.createElement('div');
+  ghost.className = 'tg-ghost';
+  ghost.setAttribute('aria-hidden', 'true');
+  const minuteAt = (clientY) => startHour * 60 + ((clientY - lane.getBoundingClientRect().top) / hourH) * 60;
+
   for (const gap of upcomingGaps(blocks, nowMin)) {
     const top = y(gap.start) + 2;
     const height = y(gap.end) - y(gap.start) - 4;
@@ -1070,9 +1085,25 @@ function renderTimelineGrid() {
     free.style.top = `${top}px`;
     free.style.height = `${height}px`;
     free.textContent = freeSlotLabel(gap);
-    free.onclick = () => planInGap(gap);
+    free.setAttribute('aria-label', `${freeSlotLabel(gap)}. Plans from ${minutesToHHMM(slotInGap(gap).start)}.`);
+
+    free.addEventListener('mousemove', (e) => {
+      const slot = slotInGap(gap, minuteAt(e.clientY));
+      ghost.style.top = `${y(slot.start) + 2}px`;
+      ghost.style.height = `${Math.max(20, y(slot.end) - y(slot.start) - 4)}px`;
+      ghost.textContent = `${minutesToHHMM(slot.start)}–${minutesToHHMM(slot.end)}`;
+      ghost.classList.add('is-visible');
+      free.classList.add('is-hovering');
+    });
+    free.addEventListener('mouseleave', () => {
+      ghost.classList.remove('is-visible');
+      free.classList.remove('is-hovering');
+    });
+    // Mouse clicks plan at the pointer; keyboard activation (detail 0) plans at the gap start.
+    free.addEventListener('click', (e) => planInGap(gap, e.detail ? minuteAt(e.clientY) : gap.start));
     lane.appendChild(free);
   }
+  lane.appendChild(ghost);
 
   const lanes = assignLanes(state.viewDate, blocks);
   const nextId = nextPlannedId(blocks, now);

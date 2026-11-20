@@ -445,7 +445,17 @@ button.stat:hover { background: var(--surface-3); }
   font-size: 12px; color: var(--text-3); cursor: pointer;
   display: flex; align-items: flex-start;
 }
-.tg-free:hover { color: var(--accent-text); border-color: var(--accent); background: var(--accent-bg); }
+.tg-free:hover, .tg-free:focus-visible { color: var(--accent-text); border-color: var(--accent); }
+.tg-free:focus-visible { outline: none; background: var(--accent-bg); }
+.tg-free.is-hovering { background: color-mix(in srgb, var(--accent-bg) 40%, transparent); }
+.tg-ghost {
+  position: absolute; left: 4px; right: 4px; z-index: 4; pointer-events: none;
+  display: none; align-items: flex-start;
+  background: var(--accent-bg); border: 1.5px solid var(--accent); border-radius: var(--radius-sm);
+  padding: 4px 8px; font-size: 12px; font-weight: 600; color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.tg-ghost.is-visible { display: flex; }
 .tg-now { position: absolute; left: 50px; right: 0; height: 2px; background: var(--accent); z-index: 6; pointer-events: none; }
 .tg-now::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 
