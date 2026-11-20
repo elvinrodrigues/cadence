@@ -8,12 +8,26 @@ import {
   formatTimeRange,
   formatDuration,
   formatTimeKolkata,
-  isBlockActiveNow,
   getCurrentISTClock,
   addDays,
   getMondayOfWeek,
 } from './timezone.js';
 import { showToast } from './components/toast.js';
+import { icon } from './icons.js';
+import {
+  minutesIntoDay,
+  nowMinutesIntoDay,
+  minutesToHHMM,
+  formatHours,
+  formatSpan,
+  awakeWindow,
+  blockState,
+  blockMinutes,
+  focusSummary,
+  freeGaps,
+  ceilTo,
+  assignLanes,
+} from './today-layout.js';
 import {
   showCreateBlockModal,
   showSkipReasonModal,
@@ -63,10 +77,11 @@ const elements = {
   upcomingView: document.getElementById('upcoming-view'),
 
   // Today View Controls
-  sleepWidgetContainer: document.getElementById('sleep-widget-container'),
+  todayTitle: document.getElementById('today-title'),
+  summaryContainer: document.getElementById('summary-container'),
   habitsWidgetContainer: document.getElementById('habits-widget-container'),
   timelineContainer: document.getElementById('timeline-container'),
-  emptyState: document.getElementById('empty-state'),
+  debtContainer: document.getElementById('debt-container'),
   addBlockBtn: document.getElementById('add-block-btn'),
   dayCloseContainer: document.getElementById('day-close-container'),
 
@@ -85,13 +100,14 @@ const elements = {
   upcomingAddBlockBtn: document.getElementById('upcoming-add-block-btn'),
 
   // Navigation
-  navItems: document.querySelectorAll('.bottom-nav .nav-item'),
+  navItems: document.querySelectorAll('.app-nav .nav-item'),
 };
 
 // Application Initialization
 async function init() {
+  hydrateIcons(document);
   updateClock();
-  setInterval(updateClock, 30000); // 30s update
+  setInterval(tick, 30000);
 
   window.addEventListener('cadence:unauthorized', () => {
     showLoginView();
@@ -102,20 +118,53 @@ async function init() {
   try {
     await api.checkAuth();
     state.authenticated = true;
+    const initialView = viewFromPath(window.location.pathname);
     showMainView();
     await loadInitialData();
+    if (initialView !== 'today') switchView(initialView);
   } catch (err) {
     showLoginView();
   }
 }
 
+function hydrateIcons(root) {
+  root.querySelectorAll('[data-icon]').forEach((el) => {
+    el.innerHTML = icon(el.dataset.icon, 16);
+  });
+}
+
 function updateClock() {
-  if (elements.headerClock) {
-    elements.headerClock.textContent = getCurrentISTClock();
-  }
+  const clock = getCurrentISTClock();
+  if (elements.headerClock) elements.headerClock.textContent = clock;
   if (elements.headerDate) {
-    elements.headerDate.textContent = formatDateFriendly(state.currentDate);
+    const weekday = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long' })
+      .format(new Date(`${state.currentDate}T12:00:00+05:30`));
+    elements.headerDate.textContent = `${weekday} · ${clock}`;
   }
+  if (elements.todayTitle) {
+    elements.todayTitle.textContent = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long',
+    }).format(new Date(`${state.currentDate}T12:00:00+05:30`));
+  }
+}
+
+// Every 30s: keep the clock, now line, progress and day bar current.
+function tick() {
+  updateClock();
+  if (state.authenticated && state.currentView === 'today') {
+    renderSummary();
+    renderTimeline();
+  }
+}
+
+function getDateInKolkata(iso) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(iso));
+}
+
+function weekdayShort(iso) {
+  return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(new Date(iso));
 }
 
 function showLoginView() {
@@ -140,8 +189,19 @@ function showMainView() {
   if (elements.logoutBtn) elements.logoutBtn.style.display = 'inline-flex';
 }
 
+const VIEW_PATHS = { today: '/', week: '/week', upcoming: '/upcoming' };
+
+function viewFromPath(pathname) {
+  if (pathname === '/week') return 'week';
+  if (pathname === '/upcoming') return 'upcoming';
+  return 'today';
+}
+
 function switchView(viewName) {
   state.currentView = viewName;
+  if (window.location.pathname !== VIEW_PATHS[viewName]) {
+    window.history.replaceState(null, '', VIEW_PATHS[viewName]);
+  }
 
   // Toggle active view container
   if (elements.todayView) elements.todayView.style.display = viewName === 'today' ? 'block' : 'none';
@@ -271,16 +331,18 @@ function setupEventListeners() {
       if (['today', 'week', 'upcoming'].includes(page)) {
         switchView(page);
       } else {
-        showToast(`${item.querySelector('span:last-child').textContent} view is coming in Phase 4!`, 'info');
+        showToast(`${item.querySelector('.nav-label').textContent} is coming soon`, 'info');
       }
     });
   });
 }
 
-function promptCreateBlock(defaultDate) {
+function promptCreateBlock(defaultDate, defaultStart, defaultEnd) {
   showCreateBlockModal({
     categories: state.categories,
     defaultDate: defaultDate || state.currentDate,
+    defaultStart,
+    defaultEnd,
     onSubmit: async (blockData) => {
       try {
         await api.createBlock(blockData);
@@ -295,14 +357,14 @@ function promptCreateBlock(defaultDate) {
 
 async function loadInitialData() {
   try {
+    // Settings first: the timeline layout depends on the awake window.
     const [cats, setts] = await Promise.all([
       api.getCategories(),
       api.getSettings().catch(() => ({})),
-      refreshDebt(),
-      refreshTimeline(),
     ]);
     state.categories = cats || [];
     state.settings = setts || {};
+    await Promise.all([refreshDebt(), refreshTimeline()]);
   } catch (err) {
     console.error('Failed to load initial data:', err);
   }
@@ -334,14 +396,18 @@ async function refreshDebt() {
     } else {
       elements.debtBadge.style.display = 'none';
     }
+    renderDebtCard();
   } catch (err) {
     console.warn('Debt check failed:', err);
   }
 }
 
 // ==========================================
-// 1. TODAY TIMELINE VIEW
+// 1. TODAY VIEW
 // ==========================================
+
+const desktopQuery = window.matchMedia('(min-width: 900px)');
+const openBlockIds = new Set();
 
 async function refreshTimeline() {
   try {
@@ -357,85 +423,93 @@ async function refreshTimeline() {
     state.sleepSummary = sleepSummary;
     state.todayReview = review;
 
-    renderSleepWidget();
-    renderHabitsWidget();
-    renderTimeline();
-    renderDayCloseBar();
+    renderToday();
   } catch (err) {
-    showToast('Failed to load timeline', 'error');
+    showToast('Failed to load today', 'error');
   }
 }
 
+function renderToday() {
+  renderSummary();
+  renderHabitsWidget();
+  renderTimeline();
+  renderDebtCard();
+  renderDayCloseBar();
+}
+
 // ------------------------------------------
-// Sleep Widget
+// Summary: focus, sleep, habits + day bar
 // ------------------------------------------
 
-function renderSleepWidget() {
-  if (!elements.sleepWidgetContainer) return;
+function renderSummary() {
+  if (!elements.summaryContainer) return;
 
-  const summary = state.sleepSummary;
-  const todayLog = summary?.today_log;
-  const avgHours = summary?.avg_duration_hours;
-  const under6h = summary?.under_6h_count_7d;
+  const { doneMin, plannedMin } = focusSummary(state.blocks);
+  const habits = state.habits || [];
+  const habitsDone = habits.filter((h) => h.done).length;
 
-  if (todayLog) {
-    const sleepDur = todayLog.duration_hours.toFixed(1);
-    const qualityStars = '★'.repeat(todayLog.quality || 4) + '☆'.repeat(5 - (todayLog.quality || 4));
-    let gapText = '';
-    if (todayLog.target_gap_hours !== undefined && todayLog.target_gap_hours !== null) {
-      if (todayLog.target_gap_hours > 0) {
-        gapText = ` (+${todayLog.target_gap_hours.toFixed(1)}h vs target)`;
-      } else if (todayLog.target_gap_hours < 0) {
-        gapText = ` (${todayLog.target_gap_hours.toFixed(1)}h vs target)`;
-      } else {
-        gapText = ` (on target)`;
-      }
-    }
-
-    elements.sleepWidgetContainer.innerHTML = `
-      <div class="sleep-widget">
-        <div>
-          <div class="sleep-info-title">
-            <span>🌙 Sleep Logged: ${sleepDur}h</span>
-            <span style="color: #fbbf24; font-size: 0.8rem;">${qualityStars}</span>
-          </div>
-          <div class="sleep-info-sub">
-            ${formatTimeKolkata(todayLog.sleep_at)} – ${formatTimeKolkata(todayLog.wake_at)}${gapText}
-            ${avgHours ? ` • 7d avg: ${avgHours.toFixed(1)}h` : ''}
-            ${under6h > 0 ? ` • <span style="color: #f87171;">${under6h} day(s) &lt;6h</span>` : ''}
-          </div>
-        </div>
-        <button class="action-btn" id="btn-edit-sleep" style="padding: 4px 10px; font-size: 0.75rem;">
-          Edit
-        </button>
-      </div>
-    `;
-
-    elements.sleepWidgetContainer.querySelector('#btn-edit-sleep').onclick = () => {
-      openSleepModal(todayLog);
-    };
+  const sleep = state.sleepSummary;
+  const log = sleep?.today_log;
+  let sleepTile;
+  if (log) {
+    const under = log.duration_hours < 6;
+    const avg = sleep.average_hours_last_7_days;
+    sleepTile = `
+      <button class="stat" id="stat-sleep" title="Edit sleep log">
+        <div class="stat-label">Sleep</div>
+        <div class="stat-value ${under ? 'is-warn' : ''}">${log.duration_hours.toFixed(1)}h</div>
+        ${avg ? `<div class="stat-sub">7-day avg ${avg.toFixed(1)}h</div>` : ''}
+      </button>`;
   } else {
-    // Prompt to log sleep
-    elements.sleepWidgetContainer.innerHTML = `
-      <div class="sleep-widget is-prompt">
-        <div>
-          <div class="sleep-info-title">
-            <span>☀️ Morning Sleep Log</span>
-          </div>
-          <div class="sleep-info-sub">
-            Log last night's bedtime, wake time, and sleep quality
-          </div>
-        </div>
-        <button class="btn-primary" id="btn-log-sleep" style="padding: 6px 12px; font-size: 0.75rem;">
-          + Log Sleep
-        </button>
-      </div>
-    `;
-
-    elements.sleepWidgetContainer.querySelector('#btn-log-sleep').onclick = () => {
-      openSleepModal(null);
-    };
+    sleepTile = `
+      <button class="stat" id="stat-sleep">
+        <div class="stat-label">Sleep</div>
+        <div class="stat-cta">Log sleep</div>
+      </button>`;
   }
+
+  elements.summaryContainer.innerHTML = `
+    <div class="summary">
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">Focus</div>
+          <div class="stat-value">${formatHours(doneMin)}<small> / ${formatHours(plannedMin)}h</small></div>
+        </div>
+        ${sleepTile}
+        <div class="stat">
+          <div class="stat-label">Habits</div>
+          <div class="stat-value">${habitsDone}<small> / ${habits.length}</small></div>
+        </div>
+      </div>
+      ${renderDayBar()}
+    </div>
+  `;
+
+  elements.summaryContainer.querySelector('#stat-sleep').onclick = () => openSleepModal(log || null);
+}
+
+function renderDayBar() {
+  const { wake, bed } = awakeWindow(state.settings);
+  const span = bed - wake;
+  const now = Date.now();
+  const pct = (m) => Math.min(100, Math.max(0, ((m - wake) / span) * 100));
+
+  const segs = state.blocks.map((b) => {
+    const s = pct(minutesIntoDay(state.currentDate, b.start_at));
+    const e = pct(minutesIntoDay(state.currentDate, b.end_at));
+    if (e <= s) return '';
+    return `<span class="daybar-seg s-${blockState(b, now)}" style="left:${s}%;width:${e - s}%"></span>`;
+  }).join('');
+
+  const nowMin = nowMinutesIntoDay(state.currentDate, now);
+  const nowMark = nowMin >= wake && nowMin <= bed
+    ? `<span class="daybar-now" style="left:calc(${pct(nowMin)}% - 1px)"></span>`
+    : '';
+
+  return `
+    <div class="daybar" role="img" aria-label="Day progress from wake to bedtime">${segs}${nowMark}</div>
+    <div class="daybar-legend"><span>${minutesToHHMM(wake)} wake</span><span>${minutesToHHMM(bed)} bed</span></div>
+  `;
 }
 
 function openSleepModal(existingLog) {
@@ -447,10 +521,9 @@ function openSleepModal(existingLog) {
     onSave: async (logData) => {
       try {
         await api.logSleep(logData);
-        showToast('Sleep logged successfully', 'success');
-        const summary = await api.getSleepSummary(state.currentDate);
-        state.sleepSummary = summary;
-        renderSleepWidget();
+        showToast('Sleep logged', 'success');
+        state.sleepSummary = await api.getSleepSummary(state.currentDate);
+        renderSummary();
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -459,75 +532,48 @@ function openSleepModal(existingLog) {
 }
 
 // ------------------------------------------
-// Habits Widget
+// Habits
 // ------------------------------------------
 
 function renderHabitsWidget() {
   if (!elements.habitsWidgetContainer) return;
-
   const habits = state.habits || [];
-  const doneCount = habits.filter((h) => h.done).length;
 
-  let itemsHtml = '';
-  if (habits.length > 0) {
-    itemsHtml = habits.map((h) => {
-      return `
-        <div class="habit-row ${h.done ? 'is-done' : ''}" data-id="${h.id}">
-          <div class="habit-left">
-            <div class="habit-checkbox">${h.done ? '✓' : ''}</div>
-            <span class="habit-name">${escapeHTML(h.name)}</span>
-          </div>
-          <div class="habit-meta">
-            <span class="streak-badge" title="Consecutive days completed">🔥 ${h.streak}d</span>
-            <span class="hit-rate-badge" title="Hit rate since created">${Math.round(h.hit_rate ?? 0)}%</span>
-          </div>
-        </div>
-      `;
-    }).join('');
-  } else {
-    itemsHtml = `
-      <div class="empty-desc" style="padding: 10px 0; font-size: 0.8rem;">
-        No active habits. Click "⚙️ Habits" to set up to 5 daily habits!
-      </div>
-    `;
-  }
+  const chips = habits.length
+    ? habits.map((h) => {
+        const streak = h.streak > 0 ? `${icon('flame', 12)}${h.streak}d · ` : '';
+        return `
+          <button class="habit-chip ${h.done ? 'is-done' : ''}" data-id="${h.id}" aria-pressed="${h.done}">
+            <span class="habit-check">${icon(h.done ? 'circleCheck' : 'circle', 16)}</span>
+            <span>${escapeHTML(h.name)}</span>
+            <span class="habit-meta">${streak}${Math.round(h.hit_rate ?? 0)}%</span>
+          </button>`;
+      }).join('')
+    : '<div class="habits-empty">No habits yet. Add up to 5 you want to keep daily.</div>';
 
   elements.habitsWidgetContainer.innerHTML = `
-    <div class="habits-widget">
-      <div class="habits-header">
-        <div class="habits-title">
-          <span>Daily Habits</span>
-          <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">
-            (${doneCount}/${habits.length} done)
-          </span>
-        </div>
-        <button class="action-btn" id="btn-manage-habits" style="padding: 2px 8px; font-size: 0.72rem;">
-          ⚙️ Habits
-        </button>
+    <div class="habits">
+      <div class="habits-head">
+        <h2 class="section-title">Habits</h2>
+        <button class="btn-icon" id="btn-manage-habits" title="Manage habits" aria-label="Manage habits">${icon('settings', 16)}</button>
       </div>
-      <div class="habit-list">
-        ${itemsHtml}
-      </div>
+      <div class="habit-chips">${chips}</div>
     </div>
   `;
 
-  elements.habitsWidgetContainer.querySelector('#btn-manage-habits').onclick = () => {
-    openManageHabitsModal();
-  };
+  elements.habitsWidgetContainer.querySelector('#btn-manage-habits').onclick = () => openManageHabitsModal();
 
-  elements.habitsWidgetContainer.querySelectorAll('.habit-row').forEach((row) => {
-    row.onclick = async () => {
-      const id = parseInt(row.dataset.id, 10);
+  elements.habitsWidgetContainer.querySelectorAll('.habit-chip').forEach((chip) => {
+    chip.onclick = async () => {
+      const id = parseInt(chip.dataset.id, 10);
       const habit = habits.find((h) => h.id === id);
       if (!habit) return;
       const newDone = !habit.done;
-
       try {
         await api.setHabitDone(id, state.currentDate, newDone);
-        const updated = await api.getHabits(state.currentDate);
-        state.habits = updated || [];
+        state.habits = (await api.getHabits(state.currentDate)) || [];
         renderHabitsWidget();
-        showToast(newDone ? `Completed: ${habit.name}` : `Unchecked: ${habit.name}`);
+        renderSummary();
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -538,16 +584,19 @@ function renderHabitsWidget() {
 async function openManageHabitsModal() {
   try {
     const allHabits = await api.getAllHabits();
+    const reload = async () => {
+      state.habits = (await api.getHabits(state.currentDate)) || [];
+      renderHabitsWidget();
+      renderSummary();
+      openManageHabitsModal();
+    };
     showManageHabitsModal({
       habits: allHabits || [],
       onAdd: async (name) => {
         try {
           await api.createHabit(name);
-          showToast('Habit created', 'success');
-          const updated = await api.getHabits(state.currentDate);
-          state.habits = updated || [];
-          renderHabitsWidget();
-          openManageHabitsModal();
+          showToast('Habit added', 'success');
+          await reload();
         } catch (err) {
           showToast(err.message, 'error');
         }
@@ -561,10 +610,7 @@ async function openManageHabitsModal() {
             await api.activateHabit(habit.id);
             showToast(`Activated "${habit.name}"`);
           }
-          const updated = await api.getHabits(state.currentDate);
-          state.habits = updated || [];
-          renderHabitsWidget();
-          openManageHabitsModal();
+          await reload();
         } catch (err) {
           showToast(err.message, 'error');
         }
@@ -576,7 +622,37 @@ async function openManageHabitsModal() {
 }
 
 // ------------------------------------------
-// Day Close Review Bar
+// Debt from earlier days
+// ------------------------------------------
+
+function renderDebtCard() {
+  if (!elements.debtContainer) return;
+  const earlier = (state.debtBlocks || []).filter(
+    (b) => getDateInKolkata(b.start_at) < state.currentDate,
+  );
+
+  if (earlier.length === 0) {
+    elements.debtContainer.innerHTML = '';
+    return;
+  }
+
+  const shown = earlier.slice(0, 4).map((b) => `
+    <li><span>${escapeHTML(b.title)}</span><span>${weekdayShort(b.start_at)}</span></li>
+  `).join('');
+  const more = earlier.length > 4 ? `<li><span>+${earlier.length - 4} more</span><span></span></li>` : '';
+
+  elements.debtContainer.innerHTML = `
+    <div class="side-card is-danger">
+      <div class="side-card-title">${icon('alert', 14)} ${earlier.length} unresolved from earlier</div>
+      <ul class="debt-list">${shown}${more}</ul>
+      <button class="action-btn btn-sm" id="btn-resolve-earlier">Resolve</button>
+    </div>
+  `;
+  elements.debtContainer.querySelector('#btn-resolve-earlier').onclick = () => elements.debtBadge.click();
+}
+
+// ------------------------------------------
+// Day close
 // ------------------------------------------
 
 function renderDayCloseBar() {
@@ -584,48 +660,38 @@ function renderDayCloseBar() {
 
   const review = state.todayReview;
   const leftoverBlocks = state.blocks.filter((b) => b.status === 'planned');
+  const closeAt = state.settings?.close_day_time || '22:00';
 
   if (review) {
-    const stars = '★'.repeat(review.rating || 4) + '☆'.repeat(5 - (review.rating || 4));
+    const stars = '★'.repeat(review.rating || 0) + '☆'.repeat(5 - (review.rating || 0));
+    const bits = [];
+    if (review.count_unresolved > 0) bits.push(`${review.count_unresolved} left unresolved`);
+    if (review.wins) bits.push(`Win: ${escapeHTML(review.wins)}`);
     elements.dayCloseContainer.innerHTML = `
-      <div class="day-close-bar" style="border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.05);">
-        <div>
-          <div style="font-weight: 700; font-size: 0.9rem; color: #22c55e; display: flex; align-items: center; gap: 6px;">
-            <span>✅ Day Closed</span>
-            <span style="color: #fbbf24; font-size: 0.85rem;">${stars}</span>
-          </div>
-          <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">
-            ${review.count_unresolved > 0 ? `<span style="color: #f87171;">${review.count_unresolved} unresolved block(s) • </span>` : ''}
-            ${review.wins ? `Wins: ${escapeHTML(review.wins)}` : 'Review submitted'}
-          </div>
+      <div class="side-card close-card is-closed">
+        <div class="close-body">
+          <div class="side-card-title">${icon('circleCheck', 14)} Day closed <span class="stars" aria-label="${review.rating} of 5">${stars}</span></div>
+          <div class="side-card-sub">${bits.join(' · ') || 'Review saved'}</div>
         </div>
-        <button class="action-btn" id="btn-reclose-day" style="padding: 4px 10px; font-size: 0.75rem;">
-          Edit Review
-        </button>
+        <button class="action-btn btn-sm" id="btn-reclose-day">Edit review</button>
       </div>
     `;
-
     elements.dayCloseContainer.querySelector('#btn-reclose-day').onclick = () => {
       openCloseDayModal(review, leftoverBlocks);
     };
   } else {
+    const sub = leftoverBlocks.length
+      ? `${leftoverBlocks.length} block${leftoverBlocks.length === 1 ? '' : 's'} still planned`
+      : 'Rate it, note a win and a miss';
     elements.dayCloseContainer.innerHTML = `
-      <div class="day-close-bar">
-        <div>
-          <div style="font-weight: 700; font-size: 0.9rem; display: flex; align-items: center; gap: 6px;">
-            <span>🌙 Day Close Review</span>
-            ${leftoverBlocks.length > 0 ? `<span style="font-size: 0.75rem; color: #f87171; font-weight: 600;">(${leftoverBlocks.length} leftover)</span>` : ''}
-          </div>
-          <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">
-            Reflect on today's output, log wins & misses, and lock in daily accountability
-          </div>
+      <div class="side-card close-card">
+        <div class="close-body">
+          <div class="side-card-title">${icon('moon', 14)} Close the day at ${closeAt}</div>
+          <div class="side-card-sub">${sub}</div>
         </div>
-        <button class="btn-primary" id="btn-open-close-day" style="padding: 6px 14px; font-size: 0.78rem; background: #6366f1;">
-          Close Day
-        </button>
+        <button class="action-btn btn-sm" id="btn-open-close-day">Close day</button>
       </div>
     `;
-
     elements.dayCloseContainer.querySelector('#btn-open-close-day').onclick = () => {
       openCloseDayModal(null, leftoverBlocks);
     };
@@ -633,6 +699,12 @@ function renderDayCloseBar() {
 }
 
 function openCloseDayModal(existingReview, unresolvedBlocks) {
+  const reopen = async () => {
+    await refreshAllViews();
+    state.todayReview = await api.getDayReview(state.currentDate).catch(() => null);
+    openCloseDayModal(state.todayReview, state.blocks.filter((b) => b.status === 'planned'));
+  };
+
   showCloseDayModal({
     date: state.currentDate,
     unresolvedBlocks,
@@ -643,28 +715,20 @@ function openCloseDayModal(existingReview, unresolvedBlocks) {
           block,
           onConfirm: async (reason) => {
             await api.updateStatus(block.id, 'skipped', reason);
-            showToast('Resolved leftover block', 'success');
-            await refreshAllViews();
-            const updatedReview = await api.getDayReview(state.currentDate).catch(() => null);
-            state.todayReview = updatedReview;
-            const updatedLeftover = state.blocks.filter((b) => b.status === 'planned');
-            openCloseDayModal(state.todayReview, updatedLeftover);
+            showToast('Block resolved', 'success');
+            await reopen();
           },
         });
       } else {
         await api.updateStatus(block.id, action);
         showToast(`Marked ${action}: ${block.title}`, 'success');
-        await refreshAllViews();
-        const updatedReview = await api.getDayReview(state.currentDate).catch(() => null);
-        state.todayReview = updatedReview;
-        const updatedLeftover = state.blocks.filter((b) => b.status === 'planned');
-        openCloseDayModal(state.todayReview, updatedLeftover);
+        await reopen();
       }
     },
     onSubmit: async (reviewData) => {
       try {
         await api.closeDay(reviewData);
-        showToast('Day closed! Great work today.', 'success');
+        showToast('Day closed', 'success');
         await refreshAllViews();
       } catch (err) {
         showToast(err.message, 'error');
@@ -674,126 +738,264 @@ function openCloseDayModal(existingReview, unresolvedBlocks) {
 }
 
 // ------------------------------------------
-// Timeline Blocks
+// Timeline (list on phones, hour grid on desktop)
 // ------------------------------------------
 
 function renderTimeline() {
   if (!elements.timelineContainer) return;
-  elements.timelineContainer.innerHTML = '';
+  if (desktopQuery.matches) {
+    renderTimelineGrid();
+  } else {
+    renderTimelineList();
+  }
+}
 
-  if (state.blocks.length === 0) {
-    if (elements.emptyState) elements.emptyState.style.display = 'block';
+function sortedBlocks() {
+  return [...state.blocks].sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+}
+
+function nextPlannedId(blocks, now) {
+  const next = blocks.find((b) => b.status === 'planned' && Date.parse(b.start_at) > now);
+  return next ? next.id : null;
+}
+
+function blockCardHTML(block, st, now, isNext) {
+  const mins = blockMinutes(block);
+  const color = escapeHTML(block.category_color || '#3a63d8');
+
+  let badge = '';
+  if (st === 'current') {
+    const left = Math.max(0, Math.round((Date.parse(block.end_at) - now) / 60000));
+    badge = `<span class="bcard-badge now">Now · ${formatSpan(left)} left</span>`;
+  } else if (st === 'debt') {
+    badge = '<span class="bcard-badge">Unresolved</span>';
+  } else if (st === 'done') {
+    badge = `<span class="bcard-badge">${icon('circleCheck', 14)} Done</span>`;
+  } else if (st === 'partial') {
+    badge = `<span class="bcard-badge">${icon('circleHalf', 14)} Partial</span>`;
+  } else if (st === 'skipped') {
+    const reason = block.skip_reason ? ` · ${escapeHTML(block.skip_reason.replace('_', ' '))}` : '';
+    badge = `<span class="bcard-badge">${icon('circleX', 14)} Skipped${reason}</span>`;
+  } else if (isNext) {
+    badge = '<span class="bcard-badge">Next</span>';
+  }
+
+  const moved = block.move_count > 0
+    ? `<span class="bcard-badge ${block.move_count >= 2 ? 'is-maxed' : ''}">Moved ${block.move_count}/2</span>`
+    : '';
+
+  let progress = '';
+  if (st === 'current') {
+    const done = Math.min(100, Math.max(0, ((now - Date.parse(block.start_at)) / (mins * 60000)) * 100));
+    progress = `<div class="bcard-progress"><span style="width:${done.toFixed(1)}%"></span></div>`;
+  }
+
+  const warn = (block.warnings || []).map((w) => `<div class="bcard-warn">${escapeHTML(w)}</div>`).join('');
+  const resolved = st === 'done' || st === 'partial' || st === 'skipped';
+  const btn = (action, label, active) =>
+    `<button class="action-btn btn-sm ${active ? 'active' : ''}" data-action="${action}">${label}</button>`;
+
+  return `
+    <div class="bcard-top">
+      <div class="bcard-title">${escapeHTML(block.title)}</div>
+      ${badge}
+    </div>
+    <div class="bcard-meta">
+      <span class="bcard-cat"><span class="cat-dot" style="background:${color}"></span>${escapeHTML(block.category_name || 'General')}</span>
+      <span>${formatTimeRange(block.start_at, block.end_at)}</span>
+      <span>${formatSpan(mins)}</span>
+      ${moved}
+    </div>
+    ${progress}
+    ${block.note ? `<div class="bcard-note">${escapeHTML(block.note)}</div>` : ''}
+    ${warn}
+    <div class="bcard-actions">
+      ${btn('done', `${icon('check', 14)} Done`, block.status === 'done')}
+      ${btn('partial', 'Partial', block.status === 'partial')}
+      ${btn('skip', 'Skip', block.status === 'skipped')}
+      ${resolved ? '' : btn('move', `Move ${icon('arrowRight', 14)}`, false)}
+      <span class="spacer"></span>
+      <button class="btn-icon" data-action="delete" title="Delete block" aria-label="Delete block">${icon('trash', 16)}</button>
+    </div>
+  `;
+}
+
+function wireBlockCard(el, block) {
+  el.addEventListener('click', (e) => {
+    const actionBtn = e.target.closest('[data-action]');
+    if (actionBtn) {
+      e.stopPropagation();
+      handleBlockAction(block, actionBtn.dataset.action);
+      return;
+    }
+    if (openBlockIds.has(block.id)) openBlockIds.delete(block.id); else openBlockIds.add(block.id);
+    el.classList.toggle('is-open');
+  });
+}
+
+function makeBlockCard(block, now, nextId, extraClass = '') {
+  const st = blockState(block, now);
+  const el = document.createElement('div');
+  el.className = `bcard is-${st} ${extraClass} ${openBlockIds.has(block.id) ? 'is-open' : ''}`;
+  el.innerHTML = blockCardHTML(block, st, now, block.id === nextId);
+  wireBlockCard(el, block);
+  return el;
+}
+
+function freeSlotLabel(gap) {
+  return `Free ${minutesToHHMM(gap.start)}–${minutesToHHMM(gap.end)} · ${formatSpan(gap.end - gap.start)} · plan a block`;
+}
+
+function planInGap(gap) {
+  const start = ceilTo(gap.start, 15);
+  const end = Math.min(gap.end, start + 90);
+  promptCreateBlock(state.currentDate, minutesToHHMM(start), minutesToHHMM(end));
+}
+
+function upcomingGaps(blocks, nowMin) {
+  const { wake, bed } = awakeWindow(state.settings);
+  const from = Math.max(wake, ceilTo(nowMin, 15));
+  return from < bed ? freeGaps(state.currentDate, blocks, from, bed, 45) : [];
+}
+
+function renderTimelineList() {
+  const container = elements.timelineContainer;
+  container.innerHTML = '';
+  const blocks = sortedBlocks();
+  const now = Date.now();
+  const nowMin = nowMinutesIntoDay(state.currentDate, now);
+
+  if (blocks.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <h3 class="empty-title">Plan your first block</h3>
+        <p class="empty-desc">45–120 minutes, a verb and an outcome. Unfinished blocks become debt.</p>
+        <button class="btn-primary" id="empty-plan-btn">${icon('plus', 16)} Plan block</button>
+      </div>`;
+    container.querySelector('#empty-plan-btn').onclick = () => promptCreateBlock(state.currentDate);
     return;
   }
 
-  if (elements.emptyState) elements.emptyState.style.display = 'none';
+  const nextId = nextPlannedId(blocks, now);
+  const gaps = upcomingGaps(blocks, nowMin);
 
-  // Identify next upcoming block
-  const now = Date.now();
-  let nextBlockId = null;
-  for (const b of state.blocks) {
-    const startTime = new Date(b.start_at).getTime();
-    if (startTime > now && b.status === 'planned') {
-      nextBlockId = b.id;
-      break;
+  // Interleave blocks, free gaps and the now line in chronological order.
+  const items = [
+    ...blocks.map((b) => ({ at: minutesIntoDay(state.currentDate, b.start_at), kind: 'block', block: b })),
+    ...gaps.map((g) => ({ at: g.start, kind: 'gap', gap: g })),
+  ].sort((a, b) => a.at - b.at || (a.kind === 'block' ? -1 : 1));
+
+  const list = document.createElement('div');
+  list.className = 'tl-list';
+  let nowPlaced = nowMin < 0 || nowMin > 1440;
+
+  for (const item of items) {
+    if (!nowPlaced && item.at > nowMin) {
+      list.insertAdjacentHTML('beforeend', `
+        <div class="tl-now" aria-label="Now"><span class="tl-now-time">${minutesToHHMM(nowMin)}</span><span class="tl-now-line"></span></div>`);
+      nowPlaced = true;
     }
+    const row = document.createElement('div');
+    row.className = 'tl-row';
+    if (item.kind === 'block') {
+      row.innerHTML = `<div class="tl-time">${formatTimeKolkata(item.block.start_at)}</div>`;
+      row.appendChild(makeBlockCard(item.block, now, nextId));
+    } else {
+      row.innerHTML = `<div class="tl-time">${minutesToHHMM(item.gap.start)}</div>`;
+      const free = document.createElement('button');
+      free.className = 'tl-free';
+      free.textContent = `Free · ${formatSpan(item.gap.end - item.gap.start)} · plan a block`;
+      free.onclick = () => planInGap(item.gap);
+      row.appendChild(free);
+    }
+    list.appendChild(row);
+  }
+  if (!nowPlaced) {
+    list.insertAdjacentHTML('beforeend', `
+      <div class="tl-now" aria-label="Now"><span class="tl-now-time">${minutesToHHMM(nowMin)}</span><span class="tl-now-line"></span></div>`);
   }
 
-  state.blocks.forEach((block) => {
-    const card = createBlockCard(block, nextBlockId);
-    elements.timelineContainer.appendChild(card);
-  });
+  container.appendChild(list);
 }
 
-function createBlockCard(block, nextBlockId) {
-  const card = document.createElement('div');
-  const isCurrent = isBlockActiveNow(block.start_at, block.end_at);
-  const isNext = block.id === nextBlockId && !isCurrent;
+function renderTimelineGrid() {
+  const container = elements.timelineContainer;
+  container.innerHTML = '';
+  const blocks = sortedBlocks();
+  const now = Date.now();
+  const nowMin = nowMinutesIntoDay(state.currentDate, now);
+  const { wake, bed } = awakeWindow(state.settings);
 
-  card.className = `block-card ${isCurrent ? 'is-current' : ''} is-${block.status}`;
-  card.style.setProperty('--block-cat-color', block.category_color || '#6366f1');
+  // Visible range: awake window, widened to fit every block and the current time.
+  let startMin = wake;
+  let endMin = bed;
+  for (const b of blocks) {
+    startMin = Math.min(startMin, minutesIntoDay(state.currentDate, b.start_at));
+    endMin = Math.max(endMin, minutesIntoDay(state.currentDate, b.end_at));
+  }
+  if (nowMin >= 0 && nowMin <= 1440) {
+    startMin = Math.min(startMin, nowMin);
+    endMin = Math.max(endMin, nowMin);
+  }
+  const startHour = Math.max(0, Math.floor(startMin / 60));
+  const endHour = Math.min(30, Math.ceil(endMin / 60));
+  const hourH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour-h')) || 56;
+  const y = (m) => ((m - startHour * 60) / 60) * hourH;
 
-  const timeRange = formatTimeRange(block.start_at, block.end_at);
-  const duration = formatDuration(block.start_at, block.end_at);
-
-  let activeIndicator = '';
-  if (isCurrent) {
-    activeIndicator = '<span class="tag-active-indicator">CURRENT NOW</span>';
-  } else if (isNext) {
-    activeIndicator = '<span class="tag-active-indicator" style="background-color: #3b82f6;">NEXT UP</span>';
+  const grid = document.createElement('div');
+  grid.className = 'tg';
+  for (let h = startHour; h <= endHour; h++) {
+    grid.insertAdjacentHTML('beforeend',
+      `<div class="tg-hour"><span class="tg-hour-label">${minutesToHHMM(h * 60)}</span></div>`);
   }
 
-  let movePill = '';
-  if (block.move_count > 0) {
-    const isMax = block.move_count >= 2;
-    movePill = `<span class="move-pill ${isMax ? 'warning' : ''}">Moved ${block.move_count}/2</span>`;
+  const lane = document.createElement('div');
+  lane.className = 'tg-lane';
+  grid.appendChild(lane);
+
+  for (const gap of upcomingGaps(blocks, nowMin)) {
+    const top = y(gap.start) + 2;
+    const height = y(gap.end) - y(gap.start) - 4;
+    const free = document.createElement('button');
+    free.className = 'tg-free';
+    free.style.top = `${top}px`;
+    free.style.height = `${height}px`;
+    free.textContent = freeSlotLabel(gap);
+    free.onclick = () => planInGap(gap);
+    lane.appendChild(free);
   }
 
-  let skipPill = '';
-  if (block.status === 'skipped' && block.skip_reason) {
-    skipPill = `<span class="skip-pill">Skip: ${block.skip_reason}</span>`;
+  const lanes = assignLanes(state.currentDate, blocks);
+  const nextId = nextPlannedId(blocks, now);
+  for (const b of blocks) {
+    const s = minutesIntoDay(state.currentDate, b.start_at);
+    const e = minutesIntoDay(state.currentDate, b.end_at);
+    const top = y(s) + 2;
+    const height = Math.max(26, y(e) - y(s) - 4);
+    const { lane: li, lanes: n } = lanes.get(b.id) || { lane: 0, lanes: 1 };
+
+    const cls = ['tg-block'];
+    if (height < 56) cls.push('is-short');
+    if (height >= 110) cls.push('is-roomy');
+    const card = makeBlockCard(b, now, nextId, cls.join(' '));
+    card.style.top = `${top}px`;
+    card.style.height = `${height}px`;
+    card.style.setProperty('--min-h', `${height}px`);
+    card.style.left = `calc(${(li / n) * 100}% + ${li ? 3 : 0}px)`;
+    card.style.width = `calc(${100 / n}% - ${n > 1 ? 3 : 0}px)`;
+    lane.appendChild(card);
   }
 
-  let warningBox = '';
-  if (block.warnings && block.warnings.length > 0) {
-    warningBox = block.warnings.map((w) => `<div class="block-warning">⚠️ ${w}</div>`).join('');
+  if (nowMin >= startHour * 60 && nowMin <= endHour * 60) {
+    grid.insertAdjacentHTML('beforeend', `<div class="tg-now" style="top:${y(nowMin) - 1}px" aria-label="Now"></div>`);
   }
 
-  card.innerHTML = `
-    <div class="block-header">
-      <div class="block-time">
-        ${timeRange}
-        <span class="duration-pill">${duration}</span>
-      </div>
-      <div class="block-tags">
-        ${activeIndicator}
-        <span class="tag-status ${block.status}">${block.status}</span>
-      </div>
-    </div>
-
-    <div class="block-title">${escapeHTML(block.title)}</div>
-
-    <div class="block-meta">
-      <span class="cat-pill">
-        <span class="cat-dot" style="background-color: ${escapeHTML(block.category_color || '#6366f1')}"></span>
-        ${escapeHTML(block.category_name || 'General')}
-      </span>
-      ${movePill}
-      ${skipPill}
-    </div>
-
-    ${warningBox}
-
-    ${block.note ? `<div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 10px;">${escapeHTML(block.note)}</div>` : ''}
-
-    <div class="block-actions">
-      <button class="action-btn btn-done ${block.status === 'done' ? 'active' : ''}" data-action="done">
-        ✓ Done
-      </button>
-      <button class="action-btn btn-partial ${block.status === 'partial' ? 'active' : ''}" data-action="partial">
-        ½ Partial
-      </button>
-      <button class="action-btn btn-skip ${block.status === 'skipped' ? 'active' : ''}" data-action="skip">
-        ✗ Skip
-      </button>
-      <button class="action-btn btn-move" data-action="move">
-        ➜ Move
-      </button>
-      <button class="btn-icon" data-action="delete" title="Delete block" style="color: var(--text-muted); padding: 4px 6px;">
-        🗑
-      </button>
-    </div>
-  `;
-
-  card.querySelectorAll('[data-action]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handleBlockAction(block, btn.dataset.action);
-    });
-  });
-
-  return card;
+  container.appendChild(grid);
 }
+
+desktopQuery.addEventListener('change', () => {
+  if (state.authenticated && state.currentView === 'today') renderTimeline();
+});
 
 async function handleBlockAction(block, action) {
   try {
@@ -912,18 +1114,14 @@ function renderWeekView() {
     const focusHours = (day.focus_hours || 0).toFixed(1);
     const bufferPct = (day.buffer_percentage || 0).toFixed(0);
     const overlapIds = new Set(day.overlapping_block_ids || []);
-    const dayName = new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata',
-      weekday: 'short',
-    }).format(new Date(day.date + 'T12:00:00+05:30'));
 
     let workloadBadges = `
       <div class="day-workload">
         <span class="workload-pill ${day.has_focus_warning ? 'warning' : ''}" title="${day.has_focus_warning ? 'Over 6 hours focused load!' : 'Total focused hours'}">
-          ${day.has_focus_warning ? '⚠️ ' : ''}🎯 ${focusHours}h focus
+          ${focusHours}h focus
         </span>
         <span class="workload-pill ${day.has_buffer_warning ? 'warning' : ''}" title="${day.has_buffer_warning ? 'Buffer under 20%!' : 'Buffer ratio of awake hours'}">
-          ${day.has_buffer_warning ? '⚠️ ' : ''}🛡️ ${bufferPct}% buf
+          ${bufferPct}% buffer
         </span>
       </div>
     `;
@@ -945,11 +1143,11 @@ function renderWeekView() {
               <span class="tag-status ${b.status}" style="font-size: 0.62rem; padding: 1px 4px;">${b.status}</span>
             </div>
             <div class="week-block-title">${escapeHTML(b.title)}</div>
-            ${isOverlap ? '<div style="font-size: 0.65rem; color: #f87171; margin-top: 2px;">⚠️ Overlaps with another block</div>' : ''}
+            ${isOverlap ? '<div style="font-size: 11px; color: var(--warning-text); margin-top: 2px;">Overlaps another block</div>' : ''}
             ${b.move_count > 0 ? `<div style="font-size: 0.65rem; color: var(--text-muted); margin-top: 2px;">Moved ${b.move_count}/2</div>` : ''}
             <div class="week-block-actions" style="margin-top: 6px; display: flex; gap: 4px;">
-              <button class="action-btn" data-action="quick-done" data-id="${b.id}" style="padding: 2px 6px; font-size: 0.68rem;">✓</button>
-              <button class="action-btn" data-action="quick-move" data-id="${b.id}" style="padding: 2px 6px; font-size: 0.68rem;">➜ Move</button>
+              <button class="action-btn" data-action="quick-done" data-id="${b.id}" aria-label="Mark done">${icon('check', 12)}</button>
+              <button class="action-btn" data-action="quick-move" data-id="${b.id}" >Move</button>
             </div>
           </div>
         `;
@@ -960,10 +1158,7 @@ function renderWeekView() {
 
     col.innerHTML = `
       <div class="day-column-header">
-        <div class="day-title">
-          <span>${dayName}</span>
-          <span style="font-size: 0.75rem; color: var(--text-secondary);">${formatDateFriendly(day.date)}</span>
-        </div>
+        <div class="day-title">${formatDateFriendly(day.date)}</div>
         ${isToday ? '<span class="today-badge">TODAY</span>' : ''}
       </div>
       ${workloadBadges}
@@ -1026,11 +1221,11 @@ function renderUpcomingView() {
     elements.upcomingDebtBanner.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center;">
         <div>
-          <strong>⚠️ ${state.debtCount} Unresolved Past Block(s)</strong>
+          <strong>${state.debtCount} unresolved past block${state.debtCount === 1 ? '' : 's'}</strong>
           <div style="font-size: 0.78rem; opacity: 0.9;">Past blocks must be resolved before day close.</div>
         </div>
-        <button class="btn-primary" id="btn-resolve-debt-upcoming" style="padding: 4px 10px; font-size: 0.75rem; background: #ef4444;">
-          Resolve Now
+        <button class="action-btn btn-sm" id="btn-resolve-debt-upcoming">
+          Resolve
         </button>
       </div>
     `;
@@ -1079,9 +1274,7 @@ function renderUpcomingView() {
               </div>
             </div>
             <div class="agenda-block-actions">
-              <button class="action-btn" data-action="quick-move" data-id="${b.id}" style="padding: 3px 8px; font-size: 0.7rem;">
-                ➜ Move
-              </button>
+              <button class="action-btn btn-sm" data-action="quick-move" data-id="${b.id}">Move</button>
             </div>
           </div>
         `;
@@ -1099,7 +1292,7 @@ function renderUpcomingView() {
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
           <span style="font-size: 0.75rem; color: var(--text-muted);">
-            🎯 ${focusHours}h focus • ${totalHours}h total
+            ${focusHours}h focus · ${totalHours}h total
           </span>
           <button class="action-btn btn-add-agenda-block" data-date="${day.date}" style="padding: 2px 6px; font-size: 0.7rem;">
             + Plan

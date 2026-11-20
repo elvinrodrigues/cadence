@@ -45,7 +45,7 @@ export function closeModal() {
 }
 
 // 1. Create Block Modal
-export function showCreateBlockModal({ categories, defaultDate, onSubmit }) {
+export function showCreateBlockModal({ categories, defaultDate, defaultStart = '09:00', defaultEnd = '10:30', onSubmit }) {
   const categoryChips = categories.map((cat, idx) => `
     <input type="radio" id="cat-${cat.id}" name="category_id" value="${cat.id}" class="chip-radio" ${idx === 0 ? 'checked' : ''}>
     <label for="cat-${cat.id}" class="chip-label">
@@ -76,11 +76,11 @@ export function showCreateBlockModal({ categories, defaultDate, onSubmit }) {
       <div class="form-row">
         <div class="form-group">
           <label class="form-label" for="block-start">Start Time (IST)</label>
-          <input type="time" id="block-start" class="form-input" value="09:00" required>
+          <input type="time" id="block-start" class="form-input" value="${defaultStart}" required>
         </div>
         <div class="form-group">
           <label class="form-label" for="block-end">End Time (IST)</label>
-          <input type="time" id="block-end" class="form-input" value="10:30" required>
+          <input type="time" id="block-end" class="form-input" value="${defaultEnd}" required>
         </div>
       </div>
 
