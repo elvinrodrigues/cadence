@@ -1,6 +1,6 @@
 # Cadence
 
-A single-user, mobile-first personal planner and daily accountability tracker built with Go, PostgreSQL, and vanilla JavaScript (ES modules).
+A single-user, mobile-first personal planner and daily accountability tracker built with Go, PostgreSQL, and Next.js.
 
 ## Philosophy
 Cadence is a **plan → do → review** system designed for daily execution, not a stopwatch timer.
@@ -13,8 +13,27 @@ Cadence is a **plan → do → review** system designed for daily execution, not
 ## Stack
 - **Backend**: Go (`net/http`, `pgx/v5`, `golang-migrate`)
 - **Database**: PostgreSQL 16
-- **Frontend**: Vanilla ES modules, mobile-first CSS, PWA manifest
+- **Frontend**: Next.js 16 + React 19 static export in `frontend/`, served by the Go server
 - **Timezone**: Stored in UTC, localized to `Asia/Kolkata`
+
+## Development
+
+1. Start the PostgreSQL database:
+   ```bash
+   make db-up
+   ```
+2. Start the Go API server on `:8080`:
+   ```bash
+   make run
+   ```
+3. Start the Next.js development server on `:3000` (which proxies `/api` to `:8080`):
+   ```bash
+   cd frontend && npm install && npm run dev
+   ```
+
+## Deployment
+
+For production deployment instructions (Docker Compose, Render + Neon free tier, and VPS setup), see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Database Migrations
 - **Immutability Rule**: Applied migrations are never edited.

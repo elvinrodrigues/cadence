@@ -1,0 +1,123 @@
+'use client';
+
+import React from 'react';
+import { Block } from '@/lib/types';
+import { blockState } from '@/lib/today-layout';
+import { formatTimeKolkata } from '@/lib/timezone';
+import { Icon } from '@/components/Icon';
+
+interface WeekBlockProps {
+  block: Block;
+  now: number;
+  overlaps: boolean;
+  isOpen: boolean;
+  onToggleOpen: () => void;
+  onAction: (block: Block, action: string) => void;
+}
+
+export function WeekBlock({
+  block,
+  now,
+  overlaps,
+  isOpen,
+  onToggleOpen,
+  onAction,
+}: WeekBlockProps) {
+  const st = blockState(block, now);
+
+  let statusIcon: React.ReactNode = null;
+  if (st === 'done') {
+    statusIcon = <Icon name="circleCheck" size={14} />;
+  } else if (st === 'partial') {
+    statusIcon = <Icon name="circleHalf" size={14} />;
+  } else if (st === 'skipped') {
+    statusIcon = <Icon name="circleX" size={14} />;
+  } else if (st === 'debt') {
+    statusIcon = <Icon name="alert" size={14} />;
+  } else if (st === 'current') {
+    statusIcon = <span className="wblock-live" aria-label="In progress" />;
+  }
+
+  const resolved = st === 'done' || st === 'partial' || st === 'skipped';
+
+  const handleActionClick = (e: React.MouseEvent, action: string) => {
+    e.stopPropagation();
+    onAction(block, action);
+  };
+
+  return (
+    <div
+      className={`wblock is-${st} ${overlaps ? 'has-overlap' : ''} ${
+        isOpen ? 'is-open' : ''
+      }`}
+      style={{ '--cat': block.category_color || '#3a63d8' } as React.CSSProperties}
+      onClick={onToggleOpen}
+    >
+      <div className="wblock-top">
+        <span className="wblock-time">
+          {formatTimeKolkata(block.start_at)}–{formatTimeKolkata(block.end_at)}
+        </span>
+        <span className="wblock-status">{statusIcon}</span>
+      </div>
+      <div className="wblock-title">{block.title}</div>
+      {block.move_count > 0 ? (
+        <div
+          className={`wblock-meta ${
+            block.move_count >= 2 ? 'is-maxed' : ''
+          }`}
+        >
+          Moved {block.move_count}/2
+        </div>
+      ) : null}
+      <div className="wblock-actions">
+        {!resolved ? (
+          <>
+            <button
+              type="button"
+              className="action-btn btn-sm"
+              data-action="done"
+              onClick={(e) => handleActionClick(e, 'done')}
+            >
+              <Icon name="check" size={12} /> Done
+            </button>
+            <button
+              type="button"
+              className="action-btn btn-sm"
+              data-action="skip"
+              onClick={(e) => handleActionClick(e, 'skip')}
+            >
+              Skip
+            </button>
+            <button
+              type="button"
+              className="action-btn btn-sm"
+              data-action="move"
+              onClick={(e) => handleActionClick(e, 'move')}
+            >
+              Move
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="action-btn btn-sm"
+              data-action="partial"
+              onClick={(e) => handleActionClick(e, 'partial')}
+            >
+              Partial
+            </button>
+            <button
+              type="button"
+              className="action-btn btn-sm"
+              data-action="done"
+              onClick={(e) => handleActionClick(e, 'done')}
+            >
+              Done
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

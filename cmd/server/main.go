@@ -65,10 +65,15 @@ func main() {
 	reviewHandler := handlers.NewReviewHandler(reviewRepo)
 
 	// Web directory
-	webDir := "web"
-	if _, err := os.Stat(webDir); os.IsNotExist(err) {
-		webDir = "/app/web" // Docker path fallback
+	webDir := os.Getenv("WEB_DIR")
+	if webDir == "" {
+		if _, err := os.Stat("frontend/out"); err == nil {
+			webDir = "frontend/out"
+		} else {
+			webDir = "/app/web"
+		}
 	}
+	log.Printf("Serving static frontend from %s", webDir)
 
 	appHandler := router.New(
 		cfg, authHandler, categoryHandler, blockHandler,

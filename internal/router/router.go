@@ -2,8 +2,6 @@ package router
 
 import (
 	"net/http"
-	"os"
-	"path/filepath"
 
 	"cadence/internal/config"
 	"cadence/internal/handlers"
@@ -75,30 +73,11 @@ func New(
 	mux.HandleFunc("PUT /api/blocks/{id}", blockH.Update)
 	mux.HandleFunc("DELETE /api/blocks/{id}", blockH.Delete)
 
-	// Static assets
-	staticDir := filepath.Join(webDir, "static")
-	fileServer := http.FileServer(http.Dir(staticDir))
-	mux.Handle("GET /static/", http.StripPrefix("/static/", fileServer))
-	mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, filepath.Join(staticDir, "manifest.json"))
-	})
+	// Health check
+	mux.HandleFunc("GET /healthz", healthzHandler)
 
-	// HTML Pages (Today SPA shell & Login)
-	indexHTML := filepath.Join(webDir, "index.html")
-	serveIndex := func(w http.ResponseWriter, r *http.Request) {
-		if _, err := os.Stat(indexHTML); err == nil {
-			http.ServeFile(w, r, indexHTML)
-		} else {
-			http.Error(w, "web interface not found", http.StatusNotFound)
-		}
-	}
-
-	mux.HandleFunc("GET /", serveIndex)
-	mux.HandleFunc("GET /login", serveIndex)
-	mux.HandleFunc("GET /today", serveIndex)
-	mux.HandleFunc("GET /week", serveIndex)
-	mux.HandleFunc("GET /upcoming", serveIndex)
-	mux.HandleFunc("GET /review", serveIndex)
+	// Static site
+	mux.Handle("GET /", newStaticSite(webDir))
 
 	// Middleware wrapping
 	mw := handlers.NewMiddleware(sessionRepo)

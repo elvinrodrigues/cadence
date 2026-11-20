@@ -18,12 +18,13 @@ func NewMiddleware(sessionRepo *repository.SessionRepository) *Middleware {
 }
 
 // RequireAuth enforces valid session authentication on protected routes.
+// Authentication is required ONLY for paths starting with /api/, except /api/auth/login.
 func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 
-		// Public endpoints that don't need authentication
-		if path == "/api/auth/login" || path == "/login" || strings.HasPrefix(path, "/static/") || path == "/manifest.json" {
+		// Public endpoints: non-API paths and /api/auth/login
+		if !strings.HasPrefix(path, "/api/") || path == "/api/auth/login" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -38,11 +39,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 		valid, err := m.sessionRepo.Validate(r.Context(), tokenHash)
 		if err != nil {
 			log.Printf("session validation error: %v", err)
-			if strings.HasPrefix(path, "/api/") {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "session check failed; try again"})
-			} else {
-				http.Error(w, "service temporarily unavailable", http.StatusServiceUnavailable)
-			}
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "session check failed; try again"})
 			return
 		}
 		if !valid {
@@ -55,15 +52,9 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 }
 
 func (m *Middleware) unauthorized(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/api/") {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{
-			"error": "unauthorized",
-		})
-		return
-	}
-
-	// Redirect browser requests to /login
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	writeJSON(w, http.StatusUnauthorized, map[string]string{
+		"error": "unauthorized",
+	})
 }
 
 // RequireJSON ensures mutating API requests supply application/json content type.
@@ -91,6 +82,7 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
 }

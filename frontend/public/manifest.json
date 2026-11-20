@@ -1,0 +1,11 @@
+{
+  "name": "Cadence Planner",
+  "short_name": "Cadence",
+  "description": "Personal Planner & Daily Accountability Tracker",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "orientation": "portrait",
+  "icons": []
+}

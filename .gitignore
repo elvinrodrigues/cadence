@@ -23,3 +23,12 @@ docker-compose.override.yml
 coverage.out
 tmp/
 vendor/
+
+# Backups
+backups/
+
+# Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts

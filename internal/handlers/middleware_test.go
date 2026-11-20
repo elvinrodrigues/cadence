@@ -56,4 +56,43 @@ func TestSecurityHeaders(t *testing.T) {
 	if rr.Header().Get("X-Frame-Options") != "DENY" {
 		t.Errorf("expected DENY header")
 	}
+	if rr.Header().Get("Referrer-Policy") != "strict-origin-when-cross-origin" {
+		t.Errorf("expected Referrer-Policy header")
+	}
+	expectedCSP := "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	if rr.Header().Get("Content-Security-Policy") != expectedCSP {
+		t.Errorf("expected CSP header %q, got %q", expectedCSP, rr.Header().Get("Content-Security-Policy"))
+	}
+}
+
+func TestRequireAuthPathRules(t *testing.T) {
+	mw := NewMiddleware(nil)
+	dummyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := mw.RequireAuth(dummyHandler)
+
+	publicPaths := []string{
+		"/week",
+		"/_next/static/x.js",
+		"/healthz",
+		"/api/auth/login",
+	}
+
+	for _, path := range publicPaths {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("expected path %s to pass through without cookie, got %d", path, rec.Code)
+		}
+	}
+
+	// Protected API path without cookie should return 401
+	protectedReq := httptest.NewRequest(http.MethodGet, "/api/blocks", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, protectedReq)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("expected 401 for /api/blocks without cookie, got %d", rec.Code)
+	}
 }

@@ -1,0 +1,167 @@
+export type BlockStatus = 'planned' | 'done' | 'partial' | 'skipped' | 'moved';
+
+export type SkipReason =
+  | 'tired'
+  | 'distracted'
+  | 'overran'
+  | 'priorities_changed'
+  | 'other';
+
+export interface Block {
+  id: number;
+  title: string;
+  category_id: number | null;
+  category_name?: string | null;
+  category_color?: string | null;
+  start_at: string; // ISO string
+  end_at: string; // ISO string
+  status: BlockStatus;
+  skip_reason: string | null;
+  move_count: number;
+  note: string;
+  template_id?: number | null;
+  template_date?: string | null;
+  created_at: string;
+  updated_at: string;
+  warnings?: string[];
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Habit {
+  id: number;
+  name: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  done?: boolean;
+  streak?: number;
+  hit_rate?: number;
+}
+
+export interface SleepLog {
+  date: string; // YYYY-MM-DD
+  sleep_at: string; // ISO UTC
+  wake_at: string; // ISO UTC
+  quality: number; // 1-5
+  created_at: string;
+  updated_at: string;
+  duration_minutes?: number;
+  duration_hours: number;
+  target_gap_hours?: number;
+  is_under_six_hours?: boolean;
+}
+
+export interface SleepSummary {
+  average_hours_last_7_days: number;
+  under_six_hours_count: number;
+  target_gap_hours: number;
+  today_log?: SleepLog | null;
+}
+
+export interface DailyReview {
+  date: string; // YYYY-MM-DD
+  rating: number; // 1-5
+  wins: string;
+  misses: string;
+  count_unresolved: number;
+  closed_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Template {
+  id: number;
+  title: string;
+  category_id: number | null;
+  category_name?: string | null;
+  category_color?: string | null;
+  weekdays: number[]; // 1=Mon .. 7=Sun
+  start_time: string; // "09:00"
+  end_time: string; // "10:30"
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DayWorkload {
+  date: string; // YYYY-MM-DD
+  focus_hours: number;
+  total_scheduled_hours: number;
+  awake_hours: number;
+  buffer_hours: number;
+  buffer_percentage: number;
+  has_focus_warning: boolean;
+  has_buffer_warning: boolean;
+  overlapping_block_ids?: number[];
+  blocks: Block[];
+}
+
+export interface FreeGap {
+  start: number;
+  end: number;
+}
+
+export interface DebtResponse {
+  count: number;
+  blocks: Block[];
+}
+
+export interface WeekResponse {
+  week_start: string;
+  week_end: string;
+  awake_hours: number;
+  days: DayWorkload[];
+}
+
+export interface UpcomingResponse {
+  start_date: string;
+  days_count: number;
+  debt_count: number;
+  debt_blocks: Block[];
+  days: DayWorkload[];
+}
+
+export type Settings = Record<string, string>;
+
+export interface ApplyTemplatesResponse {
+  ok: boolean;
+  created_count: number;
+}
+
+export interface CreateBlockPayload {
+  title: string;
+  category_id: number | null;
+  start_at: string;
+  end_at: string;
+  note?: string;
+}
+
+export interface CreateTemplatePayload {
+  title: string;
+  category_id: number | null;
+  weekdays: number[];
+  start_time: string;
+  end_time: string;
+  active?: boolean;
+}
+
+export interface LogSleepPayload {
+  date: string;
+  sleep_at: string;
+  wake_at: string;
+  quality: number;
+}
+
+export interface CloseDayPayload {
+  date: string;
+  rating: number;
+  wins: string;
+  misses: string;
+}

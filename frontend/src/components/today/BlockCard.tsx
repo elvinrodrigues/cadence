@@ -1,0 +1,185 @@
+'use client';
+
+import React from 'react';
+import { Block } from '@/lib/types';
+import {
+  blockMinutes,
+  blockState,
+  formatSpan,
+} from '@/lib/today-layout';
+import { formatTimeRange } from '@/lib/timezone';
+import { Icon } from '@/components/Icon';
+
+interface BlockCardProps {
+  block: Block;
+  now: number;
+  isNext?: boolean;
+  isOpen: boolean;
+  extraClass?: string;
+  style?: React.CSSProperties;
+  onToggleOpen: () => void;
+  onAction: (block: Block, action: string) => void;
+}
+
+export function BlockCard({
+  block,
+  now,
+  isNext,
+  isOpen,
+  extraClass = '',
+  style,
+  onToggleOpen,
+  onAction,
+}: BlockCardProps) {
+  const st = blockState(block, now);
+  const mins = blockMinutes(block);
+  const color = block.category_color || '#3a63d8';
+
+  let badge: React.ReactNode = null;
+  if (st === 'current') {
+    const left = Math.max(
+      0,
+      Math.round((Date.parse(block.end_at) - now) / 60000)
+    );
+    badge = (
+      <span className="bcard-badge now">Now · {formatSpan(left)} left</span>
+    );
+  } else if (st === 'debt') {
+    badge = <span className="bcard-badge">Unresolved</span>;
+  } else if (st === 'done') {
+    badge = (
+      <span className="bcard-badge">
+        <Icon name="circleCheck" size={14} /> Done
+      </span>
+    );
+  } else if (st === 'partial') {
+    badge = (
+      <span className="bcard-badge">
+        <Icon name="circleHalf" size={14} /> Partial
+      </span>
+    );
+  } else if (st === 'skipped') {
+    const reason = block.skip_reason
+      ? ` · ${block.skip_reason.replace('_', ' ')}`
+      : '';
+    badge = (
+      <span className="bcard-badge">
+        <Icon name="circleX" size={14} /> Skipped{reason}
+      </span>
+    );
+  } else if (isNext) {
+    badge = <span className="bcard-badge">Next</span>;
+  }
+
+  const movedBadge =
+    block.move_count > 0 ? (
+      <span
+        className={`bcard-badge ${block.move_count >= 2 ? 'is-maxed' : ''}`}
+      >
+        Moved {block.move_count}/2
+      </span>
+    ) : null;
+
+  let progress: React.ReactNode = null;
+  if (st === 'current') {
+    const done = Math.min(
+      100,
+      Math.max(
+        0,
+        ((now - Date.parse(block.start_at)) / (mins * 60000)) * 100
+      )
+    );
+    progress = (
+      <div className="bcard-progress">
+        <span style={{ width: `${done.toFixed(1)}%` }} />
+      </div>
+    );
+  }
+
+  const resolved = st === 'done' || st === 'partial' || st === 'skipped';
+
+  const handleCardClick = () => {
+    onToggleOpen();
+  };
+
+  const handleActionClick = (e: React.MouseEvent, action: string) => {
+    e.stopPropagation();
+    onAction(block, action);
+  };
+
+  return (
+    <div
+      className={`bcard is-${st} ${extraClass} ${isOpen ? 'is-open' : ''}`}
+      style={style}
+      onClick={handleCardClick}
+    >
+      <div className="bcard-top">
+        <div className="bcard-title">{block.title}</div>
+        {badge}
+      </div>
+      <div className="bcard-meta">
+        <span className="bcard-cat">
+          <span className="cat-dot" style={{ backgroundColor: color }} />
+          {block.category_name || 'General'}
+        </span>
+        <span>{formatTimeRange(block.start_at, block.end_at)}</span>
+        <span>{formatSpan(mins)}</span>
+        {movedBadge}
+      </div>
+      {progress}
+      {block.note ? <div className="bcard-note">{block.note}</div> : null}
+      {(block.warnings || []).map((w, i) => (
+        <div key={i} className="bcard-warn">
+          {w}
+        </div>
+      ))}
+      <div className="bcard-actions">
+        <button
+          type="button"
+          className={`action-btn btn-sm ${block.status === 'done' ? 'active' : ''}`}
+          data-action="done"
+          onClick={(e) => handleActionClick(e, 'done')}
+        >
+          <Icon name="check" size={14} /> Done
+        </button>
+        <button
+          type="button"
+          className={`action-btn btn-sm ${block.status === 'partial' ? 'active' : ''}`}
+          data-action="partial"
+          onClick={(e) => handleActionClick(e, 'partial')}
+        >
+          Partial
+        </button>
+        <button
+          type="button"
+          className={`action-btn btn-sm ${block.status === 'skipped' ? 'active' : ''}`}
+          data-action="skip"
+          onClick={(e) => handleActionClick(e, 'skip')}
+        >
+          Skip
+        </button>
+        {!resolved ? (
+          <button
+            type="button"
+            className="action-btn btn-sm"
+            data-action="move"
+            onClick={(e) => handleActionClick(e, 'move')}
+          >
+            Move <Icon name="arrowRight" size={14} />
+          </button>
+        ) : null}
+        <span className="spacer" />
+        <button
+          type="button"
+          className="btn-icon"
+          data-action="delete"
+          title="Delete block"
+          aria-label="Delete block"
+          onClick={(e) => handleActionClick(e, 'delete')}
+        >
+          <Icon name="trash" size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
