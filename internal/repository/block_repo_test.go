@@ -466,3 +466,62 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 		t.Errorf("expected ErrNotFound for deleted future block, got: %v", err)
 	}
 }
+
+func TestUpdateRejectsTimeChange(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := repository.NewBlockRepository(pool)
+	now := time.Now().UTC()
+
+	b := &models.Block{
+		Title:   "Deep Work",
+		StartAt: now.Add(2 * time.Hour),
+		EndAt:   now.Add(3 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := repo.Create(ctx, b); err != nil {
+		t.Fatalf("failed to create block: %v", err)
+	}
+
+	// Rescheduling through Update must be refused so the move limit cannot be bypassed.
+	moved := *b
+	moved.StartAt = now.Add(5 * time.Hour)
+	moved.EndAt = now.Add(6 * time.Hour)
+	if err := repo.Update(ctx, &moved); !errors.Is(err, models.ErrTimeChangeRequiresMove) {
+		t.Fatalf("expected ErrTimeChangeRequiresMove, got %v", err)
+	}
+
+	// Editing other fields with unchanged times still works (round-tripped through the DB).
+	stored, err := repo.GetByID(ctx, b.ID)
+	if err != nil {
+		t.Fatalf("failed to reload block: %v", err)
+	}
+	stored.Title = "Deep Work: API design"
+	stored.Note = "focus on auth"
+	if err := repo.Update(ctx, stored); err != nil {
+		t.Fatalf("expected update with unchanged times to succeed, got %v", err)
+	}
+
+	after, err := repo.GetByID(ctx, b.ID)
+	if err != nil {
+		t.Fatalf("failed to reload block: %v", err)
+	}
+	if after.Title != "Deep Work: API design" || after.Note != "focus on auth" {
+		t.Errorf("expected title/note updated, got %q / %q", after.Title, after.Note)
+	}
+	if !after.StartAt.Equal(stored.StartAt) || after.MoveCount != 0 {
+		t.Errorf("expected times and move_count untouched, got start=%v moves=%d", after.StartAt, after.MoveCount)
+	}
+
+	// Missing block still reports not found.
+	missing := *stored
+	missing.ID = 999999
+	if err := repo.Update(ctx, &missing); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("expected ErrNotFound for missing block, got %v", err)
+	}
+}

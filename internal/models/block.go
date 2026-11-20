@@ -30,6 +30,7 @@ var (
 	ErrMaxMovesExceeded            = errors.New("block has reached maximum moves (2); drop or shrink instead")
 	ErrInvalidStatus               = errors.New("invalid block status")
 	ErrInvalidSkip                 = errors.New("invalid skip reason")
+	ErrTimeChangeRequiresMove      = errors.New("start_at and end_at cannot be changed here; use the move endpoint")
 	ErrCannotDeleteNearOrPastBlock = errors.New("blocks starting within 24 hours or in the past cannot be deleted; mark them skipped with a skip reason instead")
 )
 

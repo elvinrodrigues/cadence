@@ -101,6 +101,11 @@ func (h *BlockHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Server-owned fields: never trust the client for move history or template linkage.
+	b.MoveCount = 0
+	b.TemplateID = nil
+	b.TemplateDate = nil
+
 	if err := h.repo.Create(r.Context(), &b); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create block"})
 		return
@@ -212,6 +217,13 @@ func (h *BlockHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err := h.repo.Update(r.Context(), &b); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
+			return
+		}
+		if errors.Is(err, models.ErrTimeChangeRequiresMove) {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": err.Error(),
+				"code":  "TIME_CHANGE_REQUIRES_MOVE",
+			})
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update block"})

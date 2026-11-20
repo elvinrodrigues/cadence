@@ -125,26 +125,45 @@ func (r *BlockRepository) Create(ctx context.Context, b *models.Block) error {
 	return nil
 }
 
-// Update modifies block details.
+// Update modifies block details. Start and end times are immutable here:
+// rescheduling must go through Move so the move limit is enforced.
 func (r *BlockRepository) Update(ctx context.Context, b *models.Block) error {
 	now := time.Now().UTC()
-	query := `
-		UPDATE blocks
-		SET title = $1, category_id = $2, start_at = $3, end_at = $4,
-		    status = $5, skip_reason = $6, note = $7, updated_at = $8
-		WHERE id = $9
-		RETURNING updated_at
-	`
-	err := r.pool.QueryRow(
-		ctx, query,
-		b.Title, b.CategoryID, b.StartAt.UTC(), b.EndAt.UTC(),
-		b.Status, b.SkipReason, b.Note, now, b.ID,
-	).Scan(&b.UpdatedAt)
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin update transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var curStart, curEnd time.Time
+	err = tx.QueryRow(ctx, `SELECT start_at, end_at FROM blocks WHERE id = $1 FOR UPDATE`, b.ID).Scan(&curStart, &curEnd)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
+		return fmt.Errorf("failed to load block for update: %w", err)
+	}
+	if !curStart.Equal(b.StartAt) || !curEnd.Equal(b.EndAt) {
+		return models.ErrTimeChangeRequiresMove
+	}
+
+	query := `
+		UPDATE blocks
+		SET title = $1, category_id = $2, status = $3, skip_reason = $4, note = $5, updated_at = $6
+		WHERE id = $7
+		RETURNING updated_at
+	`
+	err = tx.QueryRow(
+		ctx, query,
+		b.Title, b.CategoryID, b.Status, b.SkipReason, b.Note, now, b.ID,
+	).Scan(&b.UpdatedAt)
+	if err != nil {
 		return fmt.Errorf("failed to update block: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit block update: %w", err)
 	}
 	b.Warnings = b.CheckDurationWarnings()
 	return nil

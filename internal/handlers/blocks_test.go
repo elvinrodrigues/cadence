@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -221,5 +222,42 @@ func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
 
 	if rrFuture.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK when deleting future block > 24h, got %d: %s", rrFuture.Code, rrFuture.Body.String())
+	}
+}
+
+func TestCreateIgnoresClientMoveAndTemplateFields(t *testing.T) {
+	pool, cleanup := setupBlocksTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	blockRepo := repository.NewBlockRepository(pool)
+	handler := handlers.NewBlockHandler(blockRepo, repository.NewSettingsRepository(pool))
+
+	now := time.Now().UTC()
+	payload, _ := json.Marshal(map[string]any{
+		"title":         "Spoofed block",
+		"start_at":      now.Add(2 * time.Hour),
+		"end_at":        now.Add(3 * time.Hour),
+		"move_count":    -5,
+		"template_id":   42,
+		"template_date": "2026-01-01",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/blocks", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	handler.Create(rr, req)
+
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var created models.Block
+	if err := json.NewDecoder(rr.Body).Decode(&created); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if created.MoveCount != 0 || created.TemplateID != nil || created.TemplateDate != nil {
+		t.Errorf("expected server-owned fields reset, got moves=%d template_id=%v template_date=%v",
+			created.MoveCount, created.TemplateID, created.TemplateDate)
 	}
 }
