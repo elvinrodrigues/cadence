@@ -5,10 +5,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: cadence
-      POSTGRES_PASSWORD: cadence
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-cadence}"
       POSTGRES_DB: cadence
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -27,12 +27,20 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "${APP_BIND:-127.0.0.1}:8080:8080"
     environment:
       PORT: "8080"
       APP_ENV: "production"
-      DATABASE_URL: "postgres://cadence:cadence@postgres:5432/cadence?sslmode=disable"
+      DATABASE_URL: "postgres://cadence:${POSTGRES_PASSWORD:-cadence}@postgres:5432/cadence?sslmode=disable"
       AUTH_PASSWORD_HASH: "${AUTH_PASSWORD_HASH:?set AUTH_PASSWORD_HASH in .env (go run cmd/hash/main.go <password>)}"
+      TRUSTED_PROXY: "${TRUSTED_PROXY:-false}"
+      TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
+      CLIENT_IP_HEADER: "${CLIENT_IP_HEADER:-}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
 volumes:
   pgdata:
