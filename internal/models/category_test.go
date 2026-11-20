@@ -19,6 +19,21 @@ func TestCategoryValidate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "short hex color",
+			cat:     Category{Name: "Projects", Color: "#abc"},
+			wantErr: false,
+		},
+		{
+			name:    "named color rejected",
+			cat:     Category{Name: "Projects", Color: "red"},
+			wantErr: true,
+		},
+		{
+			name:    "style injection rejected",
+			cat:     Category{Name: "Projects", Color: `#fff"><img src=x onerror=alert(1)>`},
+			wantErr: true,
+		},
+		{
 			name:    "empty color",
 			cat:     Category{Name: "Projects", Color: "   "},
 			wantErr: true,

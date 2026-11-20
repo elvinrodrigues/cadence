@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"cadence/internal/timezone"
 )
 
 type SleepLog struct {
@@ -36,6 +38,10 @@ func (s *SleepLog) Validate(nowUTC time.Time) error {
 
 	if !s.WakeAt.After(s.SleepAt) {
 		return errors.New("wake_at must be strictly after sleep_at")
+	}
+
+	if wakeDate := timezone.FormatInKolkata(s.WakeAt, "2006-01-02"); wakeDate != s.Date {
+		return fmt.Errorf("date must be the IST wake date (wake_at falls on %s, not %s)", wakeDate, s.Date)
 	}
 
 	if s.Quality < 1 || s.Quality > 5 {

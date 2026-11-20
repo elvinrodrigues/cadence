@@ -3,6 +3,8 @@ package models
 import (
 	"testing"
 	"time"
+
+	"cadence/internal/timezone"
 )
 
 func TestSleepLogValidation(t *testing.T) {
@@ -16,7 +18,7 @@ func TestSleepLogValidation(t *testing.T) {
 	sleepAt := wakeAt.Add(-7*time.Hour - 30*time.Minute)
 
 	log := SleepLog{
-		Date:    "2026-11-20", // Wake date
+		Date:    timezone.FormatInKolkata(wakeAt, "2006-01-02"), // IST wake date
 		SleepAt: sleepAt,
 		WakeAt:  wakeAt,
 		Quality: 4,
@@ -39,7 +41,7 @@ func TestSleepLogValidation(t *testing.T) {
 
 	// 2. Short sleep log (< 6h) correctly sets IsUnderSixHours
 	shortLog := SleepLog{
-		Date:    "2026-11-19",
+		Date:    timezone.FormatInKolkata(wakeAt, "2006-01-02"),
 		SleepAt: wakeAt.Add(-5 * time.Hour),
 		WakeAt:  wakeAt,
 		Quality: 2,
@@ -81,7 +83,14 @@ func TestSleepLogValidation(t *testing.T) {
 		t.Errorf("expected error when sleep is in the future")
 	}
 
-	// 7. Invalid quality
+	// 7. Date that is not the IST wake date
+	wrongDate := log
+	wrongDate.Date = timezone.FormatInKolkata(wakeAt.AddDate(0, 0, 1), "2006-01-02")
+	if err := wrongDate.Validate(now); err == nil {
+		t.Errorf("expected error when date does not match the IST wake date")
+	}
+
+	// 8. Invalid quality
 	invalidQuality := log
 	invalidQuality.Quality = 0
 	if err := invalidQuality.Validate(now); err == nil {

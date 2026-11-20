@@ -157,7 +157,7 @@ func TestSleepAndDayCloseEndpoints(t *testing.T) {
 	sleepAt := wakeAt.Add(-7*time.Hour - 30*time.Minute)
 
 	sleepPayload, _ := json.Marshal(map[string]any{
-		"date":     todayStr,
+		"date":     timezone.FormatInKolkata(wakeAt, "2006-01-02"),
 		"sleep_at": sleepAt,
 		"wake_at":  wakeAt,
 		"quality":  4,
