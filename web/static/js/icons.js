@@ -21,6 +21,7 @@ const PATHS = {
   flame: '<path d="M12 3c1 3 4 5 4 9a4 4 0 0 1-8 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 0-8z"/>',
   bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>',
   chevronRight: '<path d="M9 6l6 6-6 6"/>',
+  chevronLeft: '<path d="M15 6l-6 6 6 6"/>',
 };
 
 export function icon(name, size = 16) {

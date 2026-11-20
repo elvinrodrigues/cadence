@@ -283,7 +283,28 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
 .today-eyebrow { font-size: 13px; color: var(--text-2); }
 .today-title { font-size: 26px; line-height: 1.15; margin-top: 2px; }
 
+.today-heading { min-width: 0; }
+.today-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.day-nav { display: flex; align-items: center; gap: 2px; }
+.day-picker {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: var(--radius-sm); color: var(--text-2); cursor: pointer;
+}
+.day-picker:hover { background: var(--surface-2); color: var(--text); }
+.day-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; border: 0; }
+.day-picker input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.day-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.today-eyebrow.is-other { color: var(--accent-text); font-weight: 500; }
+.habit-chip:disabled { cursor: not-allowed; opacity: 0.55; }
+.day-name-link { background: none; border: none; padding: 0; cursor: pointer; color: inherit; border-radius: 6px; }
+.day-name-link:hover .day-num { text-decoration: underline; text-underline-offset: 3px; }
+
 .today-grid { display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 520px) {
+  .today-head { flex-direction: column; align-items: stretch; }
+  .today-controls { justify-content: space-between; }
+}
 .today-grid > :empty { display: none; }
 
 /* ==========================================================

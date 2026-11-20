@@ -43,7 +43,8 @@ import {
 // Application State
 const state = {
   currentView: 'today', // 'today' | 'week' | 'upcoming'
-  currentDate: getTodayDateString(),
+  currentDate: getTodayDateString(), // the real date in IST
+  viewDate: getTodayDateString(), // the day shown on the Today screen
   weekStartDate: getMondayOfWeek(getTodayDateString()),
   categories: [],
   blocks: [],
@@ -78,6 +79,10 @@ const elements = {
 
   // Today View Controls
   todayTitle: document.getElementById('today-title'),
+  dayPrevBtn: document.getElementById('day-prev-btn'),
+  dayNextBtn: document.getElementById('day-next-btn'),
+  dayTodayBtn: document.getElementById('day-today-btn'),
+  dayPickerInput: document.getElementById('day-picker-input'),
   summaryContainer: document.getElementById('summary-container'),
   habitsWidgetContainer: document.getElementById('habits-widget-container'),
   timelineContainer: document.getElementById('timeline-container'),
@@ -120,6 +125,11 @@ async function init() {
     await api.checkAuth();
     state.authenticated = true;
     const initialView = viewFromPath(window.location.pathname);
+    const requested = new URLSearchParams(window.location.search).get('date');
+    if (initialView === 'today' && /^\d{4}-\d{2}-\d{2}$/.test(requested || '')) {
+      state.viewDate = requested;
+      updateClock();
+    }
     showMainView();
     await loadInitialData();
     if (initialView !== 'today') switchView(initialView);
@@ -134,23 +144,65 @@ function hydrateIcons(root) {
   });
 }
 
+function relativeDayLabel(dateStr) {
+  if (dateStr === state.currentDate) return '';
+  if (dateStr === addDays(state.currentDate, -1)) return 'Yesterday';
+  if (dateStr === addDays(state.currentDate, 1)) return 'Tomorrow';
+  return dateStr < state.currentDate ? 'Past day' : 'Planning ahead';
+}
+
 function updateClock() {
   const clock = getCurrentISTClock();
   if (elements.headerClock) elements.headerClock.textContent = clock;
+
+  const noon = new Date(`${state.viewDate}T12:00:00+05:30`);
+  const weekday = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long' }).format(noon);
+  const rel = relativeDayLabel(state.viewDate);
   if (elements.headerDate) {
-    const weekday = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long' })
-      .format(new Date(`${state.currentDate}T12:00:00+05:30`));
-    elements.headerDate.textContent = `${weekday} · ${clock}`;
+    elements.headerDate.textContent = rel ? `${rel} · ${weekday}` : `${weekday} · ${clock}`;
+    elements.headerDate.classList.toggle('is-other', Boolean(rel));
   }
   if (elements.todayTitle) {
+    const sameYear = state.viewDate.slice(0, 4) === state.currentDate.slice(0, 4);
     elements.todayTitle.textContent = new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long',
-    }).format(new Date(`${state.currentDate}T12:00:00+05:30`));
+      timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }),
+    }).format(noon);
+  }
+  if (elements.dayTodayBtn) elements.dayTodayBtn.style.display = rel ? 'inline-flex' : 'none';
+  if (elements.dayPickerInput) elements.dayPickerInput.value = state.viewDate;
+}
+
+// Show a different day on the Today screen.
+async function goToDay(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return;
+  state.viewDate = dateStr;
+  openBlockIds.clear();
+  updateClock();
+  if (state.currentView !== 'today') {
+    switchView('today'); // also refreshes the timeline
+    return;
+  }
+  syncDayInURL();
+  await refreshTimeline();
+}
+
+function syncDayInURL() {
+  if (state.currentView !== 'today') return;
+  const url = state.viewDate === state.currentDate ? '/' : `/?date=${state.viewDate}`;
+  if (window.location.pathname + window.location.search !== url) {
+    window.history.replaceState(null, '', url);
   }
 }
 
 // Every 30s: keep the clock, now line, progress and day bar current.
 function tick() {
+  const today = getTodayDateString();
+  if (today !== state.currentDate) {
+    const wasOnToday = state.viewDate === state.currentDate;
+    state.currentDate = today;
+    if (wasOnToday) state.viewDate = today;
+    if (state.authenticated && state.currentView === 'today') refreshTimeline();
+  }
   updateClock();
   if (state.authenticated && state.currentView === 'today') {
     renderSummary();
@@ -200,7 +252,9 @@ function viewFromPath(pathname) {
 
 function switchView(viewName) {
   state.currentView = viewName;
-  if (window.location.pathname !== VIEW_PATHS[viewName]) {
+  if (viewName === 'today') {
+    syncDayInURL();
+  } else if (window.location.pathname !== VIEW_PATHS[viewName]) {
     window.history.replaceState(null, '', VIEW_PATHS[viewName]);
   }
 
@@ -262,8 +316,25 @@ function setupEventListeners() {
   }
 
   // Add block buttons
+  // Day navigation on the Today screen
+  if (elements.dayPrevBtn) elements.dayPrevBtn.addEventListener('click', () => goToDay(addDays(state.viewDate, -1)));
+  if (elements.dayNextBtn) elements.dayNextBtn.addEventListener('click', () => goToDay(addDays(state.viewDate, 1)));
+  if (elements.dayTodayBtn) elements.dayTodayBtn.addEventListener('click', () => goToDay(state.currentDate));
+  if (elements.dayPickerInput) {
+    elements.dayPickerInput.addEventListener('change', (e) => goToDay(e.target.value));
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!state.authenticated || state.currentView !== 'today') return;
+    if (document.querySelector('.modal-backdrop')) return;
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, button, [contenteditable]')) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); goToDay(addDays(state.viewDate, -1)); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); goToDay(addDays(state.viewDate, 1)); }
+    else if (e.key === 't' || e.key === 'T') { goToDay(state.currentDate); }
+  });
+
   if (elements.addBlockBtn) {
-    elements.addBlockBtn.addEventListener('click', () => promptCreateBlock(state.currentDate));
+    elements.addBlockBtn.addEventListener('click', () => promptCreateBlock(state.viewDate));
   }
   if (elements.weekAddBlockBtn) {
     elements.weekAddBlockBtn.addEventListener('click', () => promptCreateBlock(state.weekStartDate));
@@ -413,10 +484,10 @@ const openBlockIds = new Set();
 async function refreshTimeline() {
   try {
     const [blocks, habits, sleepSummary, review] = await Promise.all([
-      api.getBlocksForDate(state.currentDate),
-      api.getHabits(state.currentDate).catch(() => []),
-      api.getSleepSummary(state.currentDate).catch(() => null),
-      api.getDayReview(state.currentDate).catch(() => null),
+      api.getBlocksForDate(state.viewDate),
+      api.getHabits(state.viewDate).catch(() => []),
+      api.getSleepSummary(state.viewDate).catch(() => null),
+      api.getDayReview(state.viewDate).catch(() => null),
     ]);
 
     state.blocks = blocks || [];
@@ -428,6 +499,12 @@ async function refreshTimeline() {
   } catch (err) {
     showToast('Failed to load today', 'error');
   }
+}
+
+function viewIsFuture() { return state.viewDate > state.currentDate; }
+// Day close is accepted for today and the previous 7 days (server rule).
+function viewIsClosable() {
+  return !viewIsFuture() && state.viewDate >= addDays(state.currentDate, -7);
 }
 
 function renderToday() {
@@ -452,7 +529,13 @@ function renderSummary() {
   const sleep = state.sleepSummary;
   const log = sleep?.today_log;
   let sleepTile;
-  if (log) {
+  if (viewIsFuture()) {
+    sleepTile = `
+      <div class="stat">
+        <div class="stat-label">Sleep</div>
+        <div class="stat-value"><small>—</small></div>
+      </div>`;
+  } else if (log) {
     const under = log.duration_hours < 6;
     const avg = sleep.average_hours_last_7_days;
     sleepTile = `
@@ -486,7 +569,8 @@ function renderSummary() {
     </div>
   `;
 
-  elements.summaryContainer.querySelector('#stat-sleep').onclick = () => openSleepModal(log || null);
+  const sleepBtn = elements.summaryContainer.querySelector('#stat-sleep');
+  if (sleepBtn) sleepBtn.onclick = () => openSleepModal(log || null);
 }
 
 function renderDayBar() {
@@ -496,13 +580,13 @@ function renderDayBar() {
   const pct = (m) => Math.min(100, Math.max(0, ((m - wake) / span) * 100));
 
   const segs = state.blocks.map((b) => {
-    const s = pct(minutesIntoDay(state.currentDate, b.start_at));
-    const e = pct(minutesIntoDay(state.currentDate, b.end_at));
+    const s = pct(minutesIntoDay(state.viewDate, b.start_at));
+    const e = pct(minutesIntoDay(state.viewDate, b.end_at));
     if (e <= s) return '';
     return `<span class="daybar-seg s-${blockState(b, now)}" style="left:${s}%;width:${e - s}%"></span>`;
   }).join('');
 
-  const nowMin = nowMinutesIntoDay(state.currentDate, now);
+  const nowMin = nowMinutesIntoDay(state.viewDate, now);
   const nowMark = nowMin >= wake && nowMin <= bed
     ? `<span class="daybar-now" style="left:calc(${pct(nowMin)}% - 1px)"></span>`
     : '';
@@ -515,7 +599,7 @@ function renderDayBar() {
 
 function openSleepModal(existingLog) {
   showSleepLogModal({
-    defaultDate: state.currentDate,
+    defaultDate: state.viewDate,
     targetBedtime: state.settings?.target_bedtime || '23:00',
     targetWake: state.settings?.target_wake || '07:00',
     existingLog,
@@ -523,7 +607,7 @@ function openSleepModal(existingLog) {
       try {
         await api.logSleep(logData);
         showToast('Sleep logged', 'success');
-        state.sleepSummary = await api.getSleepSummary(state.currentDate);
+        state.sleepSummary = await api.getSleepSummary(state.viewDate);
         renderSummary();
       } catch (err) {
         showToast(err.message, 'error');
@@ -544,7 +628,8 @@ function renderHabitsWidget() {
     ? habits.map((h) => {
         const streak = h.streak > 0 ? `${icon('flame', 12)}${h.streak}d · ` : '';
         return `
-          <button class="habit-chip ${h.done ? 'is-done' : ''}" data-id="${h.id}" aria-pressed="${h.done}">
+          <button class="habit-chip ${h.done ? 'is-done' : ''}" data-id="${h.id}" aria-pressed="${h.done}"
+            ${viewIsFuture() ? 'disabled title="Habits can only be marked on or after the day"' : ''}>
             <span class="habit-check">${icon(h.done ? 'circleCheck' : 'circle', 16)}</span>
             <span>${escapeHTML(h.name)}</span>
             <span class="habit-meta">${streak}${Math.round(h.hit_rate ?? 0)}%</span>
@@ -571,8 +656,8 @@ function renderHabitsWidget() {
       if (!habit) return;
       const newDone = !habit.done;
       try {
-        await api.setHabitDone(id, state.currentDate, newDone);
-        state.habits = (await api.getHabits(state.currentDate)) || [];
+        await api.setHabitDone(id, state.viewDate, newDone);
+        state.habits = (await api.getHabits(state.viewDate)) || [];
         renderHabitsWidget();
         renderSummary();
       } catch (err) {
@@ -586,7 +671,7 @@ async function openManageHabitsModal() {
   try {
     const allHabits = await api.getAllHabits();
     const reload = async () => {
-      state.habits = (await api.getHabits(state.currentDate)) || [];
+      state.habits = (await api.getHabits(state.viewDate)) || [];
       renderHabitsWidget();
       renderSummary();
       openManageHabitsModal();
@@ -629,7 +714,7 @@ async function openManageHabitsModal() {
 function renderDebtCard() {
   if (!elements.debtContainer) return;
   const earlier = (state.debtBlocks || []).filter(
-    (b) => getDateInKolkata(b.start_at) < state.currentDate,
+    (b) => getDateInKolkata(b.start_at) < state.viewDate,
   );
 
   if (earlier.length === 0) {
@@ -662,6 +747,23 @@ function renderDayCloseBar() {
   const review = state.todayReview;
   const leftoverBlocks = state.blocks.filter((b) => b.status === 'planned');
   const closeAt = state.settings?.close_day_time || '22:00';
+  const closable = viewIsClosable();
+
+  if (viewIsFuture()) {
+    elements.dayCloseContainer.innerHTML = '';
+    return;
+  }
+
+  if (!review && !closable) {
+    elements.dayCloseContainer.innerHTML = `
+      <div class="side-card close-card">
+        <div class="close-body">
+          <div class="side-card-title">${icon('moon', 14)} Not closed</div>
+          <div class="side-card-sub">Days older than a week can't be closed.</div>
+        </div>
+      </div>`;
+    return;
+  }
 
   if (review) {
     const stars = '★'.repeat(review.rating || 0) + '☆'.repeat(5 - (review.rating || 0));
@@ -674,12 +776,11 @@ function renderDayCloseBar() {
           <div class="side-card-title">${icon('circleCheck', 14)} Day closed <span class="stars" aria-label="${review.rating} of 5">${stars}</span></div>
           <div class="side-card-sub">${bits.join(' · ') || 'Review saved'}</div>
         </div>
-        <button class="action-btn btn-sm" id="btn-reclose-day">Edit review</button>
+        ${closable ? '<button class="action-btn btn-sm" id="btn-reclose-day">Edit review</button>' : ''}
       </div>
     `;
-    elements.dayCloseContainer.querySelector('#btn-reclose-day').onclick = () => {
-      openCloseDayModal(review, leftoverBlocks);
-    };
+    const reclose = elements.dayCloseContainer.querySelector('#btn-reclose-day');
+    if (reclose) reclose.onclick = () => openCloseDayModal(review, leftoverBlocks);
   } else {
     const sub = leftoverBlocks.length
       ? `${leftoverBlocks.length} block${leftoverBlocks.length === 1 ? '' : 's'} still planned`
@@ -687,7 +788,7 @@ function renderDayCloseBar() {
     elements.dayCloseContainer.innerHTML = `
       <div class="side-card close-card">
         <div class="close-body">
-          <div class="side-card-title">${icon('moon', 14)} Close the day at ${closeAt}</div>
+          <div class="side-card-title">${icon('moon', 14)} ${state.viewDate === state.currentDate ? `Close the day at ${closeAt}` : 'Close this day'}</div>
           <div class="side-card-sub">${sub}</div>
         </div>
         <button class="action-btn btn-sm" id="btn-open-close-day">Close day</button>
@@ -702,12 +803,12 @@ function renderDayCloseBar() {
 function openCloseDayModal(existingReview, unresolvedBlocks) {
   const reopen = async () => {
     await refreshAllViews();
-    state.todayReview = await api.getDayReview(state.currentDate).catch(() => null);
+    state.todayReview = await api.getDayReview(state.viewDate).catch(() => null);
     openCloseDayModal(state.todayReview, state.blocks.filter((b) => b.status === 'planned'));
   };
 
   showCloseDayModal({
-    date: state.currentDate,
+    date: state.viewDate,
     unresolvedBlocks,
     existingReview,
     onResolveBlock: async (block, action) => {
@@ -850,13 +951,13 @@ function freeSlotLabel(gap) {
 function planInGap(gap) {
   const start = ceilTo(gap.start, 15);
   const end = Math.min(gap.end, start + 90);
-  promptCreateBlock(state.currentDate, minutesToHHMM(start), minutesToHHMM(end));
+  promptCreateBlock(state.viewDate, minutesToHHMM(start), minutesToHHMM(end));
 }
 
 function upcomingGaps(blocks, nowMin) {
   const { wake, bed } = awakeWindow(state.settings);
   const from = Math.max(wake, ceilTo(nowMin, 15));
-  return from < bed ? freeGaps(state.currentDate, blocks, from, bed, 45) : [];
+  return from < bed ? freeGaps(state.viewDate, blocks, from, bed, 45) : [];
 }
 
 function renderTimelineList() {
@@ -864,16 +965,23 @@ function renderTimelineList() {
   container.innerHTML = '';
   const blocks = sortedBlocks();
   const now = Date.now();
-  const nowMin = nowMinutesIntoDay(state.currentDate, now);
+  const nowMin = nowMinutesIntoDay(state.viewDate, now);
 
   if (blocks.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state">
-        <h3 class="empty-title">Plan your first block</h3>
-        <p class="empty-desc">45–120 minutes, a verb and an outcome. Unfinished blocks become debt.</p>
-        <button class="btn-primary" id="empty-plan-btn">${icon('plus', 16)} Plan block</button>
-      </div>`;
-    container.querySelector('#empty-plan-btn').onclick = () => promptCreateBlock(state.currentDate);
+    const past = state.viewDate < state.currentDate;
+    container.innerHTML = past
+      ? `<div class="empty-state">
+          <h3 class="empty-title">Nothing was planned</h3>
+          <p class="empty-desc">No blocks on this day.</p>
+        </div>`
+      : `<div class="empty-state">
+          <h3 class="empty-title">${state.viewDate === state.currentDate ? 'Plan your first block' : 'Nothing planned yet'}</h3>
+          <p class="empty-desc">45–120 minutes, a verb and an outcome. Unfinished blocks become debt.</p>
+          <button class="btn-primary" id="empty-plan-btn">${icon('plus', 16)} Plan block</button>
+        </div>`;
+    const planBtn = container.querySelector('#empty-plan-btn');
+    if (!planBtn) return;
+    planBtn.onclick = () => promptCreateBlock(state.viewDate);
     return;
   }
 
@@ -882,7 +990,7 @@ function renderTimelineList() {
 
   // Interleave blocks, free gaps and the now line in chronological order.
   const items = [
-    ...blocks.map((b) => ({ at: minutesIntoDay(state.currentDate, b.start_at), kind: 'block', block: b })),
+    ...blocks.map((b) => ({ at: minutesIntoDay(state.viewDate, b.start_at), kind: 'block', block: b })),
     ...gaps.map((g) => ({ at: g.start, kind: 'gap', gap: g })),
   ].sort((a, b) => a.at - b.at || (a.kind === 'block' ? -1 : 1));
 
@@ -924,15 +1032,15 @@ function renderTimelineGrid() {
   container.innerHTML = '';
   const blocks = sortedBlocks();
   const now = Date.now();
-  const nowMin = nowMinutesIntoDay(state.currentDate, now);
+  const nowMin = nowMinutesIntoDay(state.viewDate, now);
   const { wake, bed } = awakeWindow(state.settings);
 
   // Visible range: awake window, widened to fit every block and the current time.
   let startMin = wake;
   let endMin = bed;
   for (const b of blocks) {
-    startMin = Math.min(startMin, minutesIntoDay(state.currentDate, b.start_at));
-    endMin = Math.max(endMin, minutesIntoDay(state.currentDate, b.end_at));
+    startMin = Math.min(startMin, minutesIntoDay(state.viewDate, b.start_at));
+    endMin = Math.max(endMin, minutesIntoDay(state.viewDate, b.end_at));
   }
   if (nowMin >= 0 && nowMin <= 1440) {
     startMin = Math.min(startMin, nowMin);
@@ -966,11 +1074,11 @@ function renderTimelineGrid() {
     lane.appendChild(free);
   }
 
-  const lanes = assignLanes(state.currentDate, blocks);
+  const lanes = assignLanes(state.viewDate, blocks);
   const nextId = nextPlannedId(blocks, now);
   for (const b of blocks) {
-    const s = minutesIntoDay(state.currentDate, b.start_at);
-    const e = minutesIntoDay(state.currentDate, b.end_at);
+    const s = minutesIntoDay(state.viewDate, b.start_at);
+    const e = minutesIntoDay(state.viewDate, b.end_at);
     const top = y(s) + 2;
     const height = Math.max(26, y(e) - y(s) - 4);
     const { lane: li, lanes: n } = lanes.get(b.id) || { lane: 0, lanes: 1 };
@@ -1147,7 +1255,7 @@ function buildWeekDay(day, now) {
   col.setAttribute('aria-label', formatDateFriendly(day.date));
   col.innerHTML = `
     <header class="day-head">
-      <div class="day-date"><span class="day-dow">${dow}</span><span class="day-num">${dayNum}</span></div>
+      <button class="day-name-link" data-open-day title="Open this day"><span class="day-date"><span class="day-dow">${dow}</span><span class="day-num">${dayNum}</span></span></button>
       <span class="day-focus" title="Focus hours">${focus ? `${focus.toFixed(1).replace('.0', '')}h` : ''}</span>
     </header>
     <div class="day-load ${day.has_focus_warning ? 'is-over' : ''}" role="img" aria-label="${focus.toFixed(1)} of 6 focus hours"><span style="width:${load}%"></span></div>
@@ -1155,6 +1263,7 @@ function buildWeekDay(day, now) {
     <div class="day-blocks"></div>
   `;
 
+  col.querySelector('[data-open-day]').onclick = () => goToDay(day.date);
   const list = col.querySelector('.day-blocks');
   if (blocks.length === 0) {
     list.innerHTML = `<div class="day-empty">${isPast ? 'Nothing logged' : 'Nothing planned'}</div>`;

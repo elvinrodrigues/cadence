@@ -72,13 +72,25 @@
       <!-- Today: one grid, rearranged per breakpoint -->
       <div id="today-view" class="sub-view today">
         <div class="today-head">
-          <div>
+          <div class="today-heading">
             <div class="today-eyebrow" id="header-date">Today</div>
             <h1 class="today-title" id="today-title">—</h1>
           </div>
-          <button id="add-block-btn" class="btn-primary">
-            <span data-icon="plus"></span> Plan block
-          </button>
+          <div class="today-controls">
+            <div class="day-nav" role="group" aria-label="Change day">
+              <button id="day-prev-btn" class="btn-icon" aria-label="Previous day" title="Previous day (←)"><span data-icon="chevronLeft"></span></button>
+              <label class="day-picker" title="Pick a date">
+                <span data-icon="calendar"></span>
+                <span class="sr-only">Pick a date</span>
+                <input type="date" id="day-picker-input" aria-label="Pick a date">
+              </label>
+              <button id="day-next-btn" class="btn-icon" aria-label="Next day" title="Next day (→)"><span data-icon="chevronRight"></span></button>
+              <button id="day-today-btn" class="action-btn btn-sm" style="display: none;">Today</button>
+            </div>
+            <button id="add-block-btn" class="btn-primary">
+              <span data-icon="plus"></span> Plan block
+            </button>
+          </div>
         </div>
 
         <div class="today-grid">
