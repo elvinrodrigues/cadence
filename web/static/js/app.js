@@ -88,6 +88,7 @@ const elements = {
   // Week View Controls
   weekGridContainer: document.getElementById('week-grid-container'),
   weekRangeLabel: document.getElementById('week-range-label'),
+  weekSummary: document.getElementById('week-summary'),
   weekPrevBtn: document.getElementById('week-prev-btn'),
   weekNextBtn: document.getElementById('week-next-btn'),
   weekTodayBtn: document.getElementById('week-today-btn'),
@@ -1024,7 +1025,6 @@ async function handleBlockAction(block, action) {
       case 'move':
         showMoveModal({
           block,
-          defaultDate: state.currentDate,
           onMove: async (newStart, newEnd) => {
             try {
               await api.moveBlock(block.id, newStart, newEnd);
@@ -1097,105 +1097,111 @@ function renderWeekView() {
   if (!elements.weekGridContainer || !state.weekData) return;
 
   const { week_start, days } = state.weekData;
-  const weekEndDate = addDays(week_start, 6);
-
   if (elements.weekRangeLabel) {
-    elements.weekRangeLabel.textContent = `${formatDateFriendly(week_start)} – ${formatDateFriendly(weekEndDate)}`;
+    elements.weekRangeLabel.textContent = `${formatDateFriendly(week_start)} – ${formatDateFriendly(addDays(week_start, 6))}`;
   }
 
+  const now = Date.now();
+  const allBlocks = days.flatMap((d) => d.blocks || []);
+  renderWeekSummary(allBlocks, now);
+
   elements.weekGridContainer.innerHTML = '';
-
   days.forEach((day) => {
-    const isToday = day.date === state.currentDate;
-    const col = document.createElement('div');
-    col.className = `day-column ${isToday ? 'is-today' : ''}`;
-
-    // Workload summary pills & warnings
-    const focusHours = (day.focus_hours || 0).toFixed(1);
-    const bufferPct = (day.buffer_percentage || 0).toFixed(0);
-    const overlapIds = new Set(day.overlapping_block_ids || []);
-
-    let workloadBadges = `
-      <div class="day-workload">
-        <span class="workload-pill ${day.has_focus_warning ? 'warning' : ''}" title="${day.has_focus_warning ? 'Over 6 hours focused load!' : 'Total focused hours'}">
-          ${focusHours}h focus
-        </span>
-        <span class="workload-pill ${day.has_buffer_warning ? 'warning' : ''}" title="${day.has_buffer_warning ? 'Buffer under 20%!' : 'Buffer ratio of awake hours'}">
-          ${bufferPct}% buffer
-        </span>
-      </div>
-    `;
-
-    // Blocks list for day
-    let blocksHtml = '';
-    if (day.blocks && day.blocks.length > 0) {
-      blocksHtml = day.blocks.map((b) => {
-        const isOverlap = overlapIds.has(b.id);
-        const timeStr = `${formatTimeKolkata(b.start_at)}–${formatTimeKolkata(b.end_at)}`;
-        const durationStr = formatDuration(b.start_at, b.end_at);
-
-        return `
-          <div class="week-block-card is-${b.status} ${isOverlap ? 'has-overlap' : ''}"
-               data-block-id="${b.id}"
-               style="border-left: 3px solid ${escapeHTML(b.category_color || '#6366f1')};">
-            <div class="week-block-header">
-              <span class="week-block-time">${timeStr} (${durationStr})</span>
-              <span class="tag-status ${b.status}" style="font-size: 0.62rem; padding: 1px 4px;">${b.status}</span>
-            </div>
-            <div class="week-block-title">${escapeHTML(b.title)}</div>
-            ${isOverlap ? '<div style="font-size: 11px; color: var(--warning-text); margin-top: 2px;">Overlaps another block</div>' : ''}
-            ${b.move_count > 0 ? `<div style="font-size: 0.65rem; color: var(--text-muted); margin-top: 2px;">Moved ${b.move_count}/2</div>` : ''}
-            <div class="week-block-actions" style="margin-top: 6px; display: flex; gap: 4px;">
-              <button class="action-btn" data-action="quick-done" data-id="${b.id}" aria-label="Mark done">${icon('check', 12)}</button>
-              <button class="action-btn" data-action="quick-move" data-id="${b.id}" >Move</button>
-            </div>
-          </div>
-        `;
-      }).join('');
-    } else {
-      blocksHtml = `<div class="empty-desc" style="padding: 12px 6px; font-size: 0.75rem;">No blocks</div>`;
-    }
-
-    col.innerHTML = `
-      <div class="day-column-header">
-        <div class="day-title">${formatDateFriendly(day.date)}</div>
-        ${isToday ? '<span class="today-badge">TODAY</span>' : ''}
-      </div>
-      ${workloadBadges}
-      <div class="day-blocks-list" style="margin-top: 8px;">
-        ${blocksHtml}
-      </div>
-      <button class="action-btn btn-add-day-block" data-date="${day.date}" style="margin-top: 8px; width: 100%; font-size: 0.72rem; padding: 4px 0; justify-content: center;">
-        + Add Block
-      </button>
-    `;
-
-    // Attach actions within the day column
-    col.querySelector('.btn-add-day-block').onclick = () => promptCreateBlock(day.date);
-
-    col.querySelectorAll('[data-action="quick-done"]').forEach((btn) => {
-      btn.onclick = async (e) => {
-        e.stopPropagation();
-        const id = parseInt(btn.dataset.id, 10);
-        await api.updateStatus(id, 'done');
-        showToast('Marked as done', 'success');
-        await refreshAllViews();
-      };
-    });
-
-    col.querySelectorAll('[data-action="quick-move"]').forEach((btn) => {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        const id = parseInt(btn.dataset.id, 10);
-        const block = (day.blocks || []).find((x) => x.id === id);
-        if (block) {
-          handleBlockAction(block, 'move');
-        }
-      };
-    });
-
-    elements.weekGridContainer.appendChild(col);
+    elements.weekGridContainer.appendChild(buildWeekDay(day, now));
   });
+}
+
+function renderWeekSummary(blocks, now) {
+  if (!elements.weekSummary) return;
+  const { doneMin, plannedMin } = focusSummary(blocks);
+  const counted = blocks.filter((b) => b.status !== 'skipped');
+  const doneCount = blocks.filter((b) => b.status === 'done').length;
+  const unresolved = blocks.filter((b) => blockState(b, now) === 'debt').length;
+
+  elements.weekSummary.innerHTML = `
+    <div class="week-stat"><span class="stat-label">Planned</span><span class="stat-value">${formatHours(plannedMin)}h</span></div>
+    <div class="week-stat"><span class="stat-label">Done</span><span class="stat-value">${formatHours(doneMin)}h</span></div>
+    <div class="week-stat"><span class="stat-label">Blocks done</span><span class="stat-value">${doneCount}<small> / ${counted.length}</small></span></div>
+    <div class="week-stat ${unresolved ? 'is-danger' : ''}"><span class="stat-label">Unresolved</span><span class="stat-value">${unresolved}</span></div>
+  `;
+}
+
+function buildWeekDay(day, now) {
+  const isToday = day.date === state.currentDate;
+  const isPast = day.date < state.currentDate;
+  const noon = new Date(`${day.date}T12:00:00+05:30`);
+  const dow = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(noon);
+  const dayNum = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric' }).format(noon);
+  const focus = day.focus_hours || 0;
+  const load = Math.min(100, (focus / 6) * 100);
+  const overlapIds = new Set(day.overlapping_block_ids || []);
+  const blocks = [...(day.blocks || [])].sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+
+  const notes = [];
+  if (day.has_focus_warning) notes.push('<span class="day-note is-danger">Over 6h of focus</span>');
+  if (day.has_buffer_warning) notes.push('<span class="day-note is-warn">Under 20% free time</span>');
+  if (overlapIds.size) notes.push('<span class="day-note is-warn">Overlapping blocks</span>');
+
+  const col = document.createElement('section');
+  col.className = `day-column ${isToday ? 'is-today' : ''} ${isPast ? 'is-past' : ''}`;
+  col.setAttribute('aria-label', formatDateFriendly(day.date));
+  col.innerHTML = `
+    <header class="day-head">
+      <div class="day-date"><span class="day-dow">${dow}</span><span class="day-num">${dayNum}</span></div>
+      <span class="day-focus" title="Focus hours">${focus ? `${focus.toFixed(1).replace('.0', '')}h` : ''}</span>
+    </header>
+    <div class="day-load ${day.has_focus_warning ? 'is-over' : ''}" role="img" aria-label="${focus.toFixed(1)} of 6 focus hours"><span style="width:${load}%"></span></div>
+    ${notes.length ? `<div class="day-notes">${notes.join('')}</div>` : ''}
+    <div class="day-blocks"></div>
+  `;
+
+  const list = col.querySelector('.day-blocks');
+  if (blocks.length === 0) {
+    list.innerHTML = `<div class="day-empty">${isPast ? 'Nothing logged' : 'Nothing planned'}</div>`;
+  }
+  for (const b of blocks) list.appendChild(buildWeekBlock(b, now, overlapIds.has(b.id)));
+
+  if (!isPast) {
+    const add = document.createElement('button');
+    add.className = 'day-add';
+    add.innerHTML = `${icon('plus', 14)} Add`;
+    add.onclick = () => promptCreateBlock(day.date);
+    col.appendChild(add);
+  }
+  return col;
+}
+
+function buildWeekBlock(b, now, overlaps) {
+  const st = blockState(b, now);
+  const statusIcon = {
+    done: icon('circleCheck', 14),
+    partial: icon('circleHalf', 14),
+    skipped: icon('circleX', 14),
+    debt: icon('alert', 14),
+    current: '<span class="wblock-live" aria-label="In progress"></span>',
+    planned: '',
+  }[st];
+  const resolved = st === 'done' || st === 'partial' || st === 'skipped';
+
+  const el = document.createElement('div');
+  el.className = `wblock is-${st} ${overlaps ? 'has-overlap' : ''} ${openBlockIds.has(b.id) ? 'is-open' : ''}`;
+  el.style.setProperty('--cat', b.category_color || '#3a63d8');
+  el.innerHTML = `
+    <div class="wblock-top">
+      <span class="wblock-time">${formatTimeKolkata(b.start_at)}–${formatTimeKolkata(b.end_at)}</span>
+      <span class="wblock-status">${statusIcon}</span>
+    </div>
+    <div class="wblock-title">${escapeHTML(b.title)}</div>
+    ${b.move_count > 0 ? `<div class="wblock-meta ${b.move_count >= 2 ? 'is-maxed' : ''}">Moved ${b.move_count}/2</div>` : ''}
+    <div class="wblock-actions">
+      ${resolved ? '' : `<button class="action-btn btn-sm" data-action="done">${icon('check', 12)} Done</button>`}
+      ${resolved ? '' : '<button class="action-btn btn-sm" data-action="skip">Skip</button>'}
+      ${resolved ? '' : '<button class="action-btn btn-sm" data-action="move">Move</button>'}
+      ${resolved ? '<button class="action-btn btn-sm" data-action="partial">Partial</button><button class="action-btn btn-sm" data-action="done">Done</button>' : ''}
+    </div>
+  `;
+  wireBlockCard(el, b);
+  return el;
 }
 
 // ==========================================
