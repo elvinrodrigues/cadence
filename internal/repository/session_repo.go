@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -40,12 +42,17 @@ func (r *SessionRepository) Create(ctx context.Context, tokenHash string, ttl ti
 }
 
 // Validate checks whether a session token hash exists and is not expired.
+// A missing session returns (false, nil); database failures return an error
+// so callers can distinguish "logged out" from "database unavailable".
 func (r *SessionRepository) Validate(ctx context.Context, tokenHash string) (bool, error) {
 	var expiresAt time.Time
 	query := `SELECT expires_at FROM sessions WHERE token_hash = $1`
 	err := r.pool.QueryRow(ctx, query, tokenHash).Scan(&expiresAt)
 	if err != nil {
-		return false, nil // not found
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("failed to validate session: %w", err)
 	}
 
 	if time.Now().UTC().After(expiresAt) {

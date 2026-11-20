@@ -36,7 +36,16 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 
 		tokenHash := repository.HashToken(cookie.Value)
 		valid, err := m.sessionRepo.Validate(r.Context(), tokenHash)
-		if err != nil || !valid {
+		if err != nil {
+			log.Printf("session validation error: %v", err)
+			if strings.HasPrefix(path, "/api/") {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "session check failed; try again"})
+			} else {
+				http.Error(w, "service temporarily unavailable", http.StatusServiceUnavailable)
+			}
+			return
+		}
+		if !valid {
 			m.unauthorized(w, r)
 			return
 		}

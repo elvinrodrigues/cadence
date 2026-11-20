@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"net/http"
 	"time"
 
@@ -70,6 +71,11 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err := h.sessionRepo.Create(r.Context(), tokenHash, SessionDuration); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store session"})
 		return
+	}
+
+	// Opportunistically purge expired sessions; failure here must not block login.
+	if err := h.sessionRepo.CleanExpired(r.Context()); err != nil {
+		log.Printf("failed to clean expired sessions: %v", err)
 	}
 
 	http.SetCookie(w, &http.Cookie{
