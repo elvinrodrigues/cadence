@@ -41,7 +41,8 @@ func (r *BlockRepository) GetDebtBlocks(ctx context.Context, asOf time.Time) ([]
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
-		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at
+		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
+		       b.kind, c.type, c.private
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		WHERE b.status = $1 AND b.end_at < $2
@@ -61,7 +62,8 @@ func (r *BlockRepository) ListByRange(ctx context.Context, startUTC, endUTC time
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
-		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at
+		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
+		       b.kind, c.type, c.private
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		WHERE b.start_at >= $1 AND b.start_at < $2
@@ -81,7 +83,8 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
-		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at
+		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
+		       b.kind, c.type, c.private
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		WHERE b.id = $1
@@ -91,6 +94,7 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 		&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 		&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
 		&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
+		&b.Kind, &b.CategoryType, &b.CategoryPrivate,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -105,17 +109,20 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 // Create inserts a new block.
 func (r *BlockRepository) Create(ctx context.Context, b *models.Block) error {
 	now := time.Now().UTC()
+	if b.Kind == "" {
+		b.Kind = models.KindPlanned
+	}
 	query := `
 		INSERT INTO blocks (
 			title, category_id, start_at, end_at, status,
-			skip_reason, move_count, note, template_id, template_date, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+			skip_reason, move_count, note, template_id, template_date, created_at, updated_at, kind
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12)
 		RETURNING id, created_at, updated_at
 	`
 	err := r.pool.QueryRow(
 		ctx, query,
 		b.Title, b.CategoryID, b.StartAt.UTC(), b.EndAt.UTC(), b.Status,
-		b.SkipReason, b.MoveCount, b.Note, b.TemplateID, b.TemplateDate, now,
+		b.SkipReason, b.MoveCount, b.Note, b.TemplateID, b.TemplateDate, now, b.Kind,
 	).Scan(&b.ID, &b.CreatedAt, &b.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to insert block: %w", err)
@@ -125,8 +132,9 @@ func (r *BlockRepository) Create(ctx context.Context, b *models.Block) error {
 	return nil
 }
 
-// Update modifies block details. Start and end times are immutable here:
-// rescheduling must go through Move so the move limit is enforced.
+// Update modifies block details. The kind is immutable. For planned blocks start and end
+// times are immutable here (rescheduling goes through Move so the move limit is enforced);
+// logged blocks are records of past time, so their times can be corrected freely.
 func (r *BlockRepository) Update(ctx context.Context, b *models.Block) error {
 	now := time.Now().UTC()
 
@@ -137,26 +145,36 @@ func (r *BlockRepository) Update(ctx context.Context, b *models.Block) error {
 	defer tx.Rollback(ctx)
 
 	var curStart, curEnd time.Time
-	err = tx.QueryRow(ctx, `SELECT start_at, end_at FROM blocks WHERE id = $1 FOR UPDATE`, b.ID).Scan(&curStart, &curEnd)
+	var kind string
+	err = tx.QueryRow(ctx, `SELECT start_at, end_at, kind FROM blocks WHERE id = $1 FOR UPDATE`, b.ID).Scan(&curStart, &curEnd, &kind)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("failed to load block for update: %w", err)
 	}
-	if !curStart.Equal(b.StartAt) || !curEnd.Equal(b.EndAt) {
+
+	b.Kind = kind
+	if kind == models.KindLogged {
+		b.Status = models.StatusDone
+		b.SkipReason = nil
+		if err := b.CheckLoggedTiming(now); err != nil {
+			return err
+		}
+	} else if !curStart.Equal(b.StartAt) || !curEnd.Equal(b.EndAt) {
 		return models.ErrTimeChangeRequiresMove
 	}
 
 	query := `
 		UPDATE blocks
-		SET title = $1, category_id = $2, status = $3, skip_reason = $4, note = $5, updated_at = $6
-		WHERE id = $7
+		SET title = $1, category_id = $2, status = $3, skip_reason = $4, note = $5, updated_at = $6,
+		    start_at = $7, end_at = $8
+		WHERE id = $9
 		RETURNING updated_at
 	`
 	err = tx.QueryRow(
 		ctx, query,
-		b.Title, b.CategoryID, b.Status, b.SkipReason, b.Note, now, b.ID,
+		b.Title, b.CategoryID, b.Status, b.SkipReason, b.Note, now, b.StartAt.UTC(), b.EndAt.UTC(), b.ID,
 	).Scan(&b.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to update block: %w", err)
@@ -186,14 +204,14 @@ func (r *BlockRepository) UpdateStatus(ctx context.Context, id int64, status str
 	query := `
 		UPDATE blocks
 		SET status = $1, skip_reason = $2, updated_at = $3
-		WHERE id = $4
+		WHERE id = $4 AND kind = 'planned'
 		RETURNING id
 	`
 	var updatedID int64
 	err := r.pool.QueryRow(ctx, query, status, skipReason, now, id).Scan(&updatedID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrNotFound
+			return nil, r.notFoundOrLogged(ctx, id)
 		}
 		return nil, fmt.Errorf("failed to update status: %w", err)
 	}
@@ -221,7 +239,7 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 		    status = $4,
 		    skip_reason = NULL,
 		    updated_at = $3
-		WHERE id = $5 AND (
+		WHERE id = $5 AND kind = 'planned' AND (
 		    $3 < (start_at - INTERVAL '24 hours') OR move_count < $6
 		)
 		RETURNING id
@@ -236,12 +254,16 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Check if block exists to distinguish between not found and move limit exceeded
 			var currentMoves int
-			checkErr := r.pool.QueryRow(ctx, "SELECT move_count FROM blocks WHERE id = $1", id).Scan(&currentMoves)
+			var kind string
+			checkErr := r.pool.QueryRow(ctx, "SELECT move_count, kind FROM blocks WHERE id = $1", id).Scan(&currentMoves, &kind)
 			if checkErr != nil {
 				if errors.Is(checkErr, pgx.ErrNoRows) {
 					return nil, ErrNotFound
 				}
 				return nil, fmt.Errorf("failed checking block existence: %w", checkErr)
+			}
+			if kind == models.KindLogged {
+				return nil, models.ErrLoggedBlock
 			}
 			return nil, models.ErrMaxMovesExceeded
 		}
@@ -267,12 +289,13 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	var templateDate *string
 
 	queryCheck := `
-		SELECT start_at, template_id, template_date::text
+		SELECT start_at, template_id, template_date::text, kind
 		FROM blocks
 		WHERE id = $1
 		FOR UPDATE
 	`
-	err = tx.QueryRow(ctx, queryCheck, id).Scan(&startAt, &templateID, &templateDate)
+	var kind string
+	err = tx.QueryRow(ctx, queryCheck, id).Scan(&startAt, &templateID, &templateDate, &kind)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -282,8 +305,9 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 
 	// 24-hour boundary rule:
 	// A block whose start_at is within 24h from now or already in the past cannot be hard-deleted.
+	// Logged blocks are records, not plans, so they can always be removed.
 	cutoff := now.Add(24 * time.Hour)
-	if !startAt.After(cutoff) {
+	if kind == models.KindPlanned && !startAt.After(cutoff) {
 		return models.ErrCannotDeleteNearOrPastBlock
 	}
 
@@ -310,6 +334,19 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
+// notFoundOrLogged distinguishes a missing block from a logged one after a planned-only update matched no row.
+func (r *BlockRepository) notFoundOrLogged(ctx context.Context, id int64) error {
+	var kind string
+	err := r.pool.QueryRow(ctx, "SELECT kind FROM blocks WHERE id = $1", id).Scan(&kind)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("failed checking block: %w", err)
+	}
+	return models.ErrLoggedBlock
+}
+
 func scanBlocks(rows pgx.Rows) ([]models.Block, error) {
 	var blocks []models.Block
 	for rows.Next() {
@@ -318,6 +355,7 @@ func scanBlocks(rows pgx.Rows) ([]models.Block, error) {
 			&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 			&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
 			&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
+			&b.Kind, &b.CategoryType, &b.CategoryPrivate,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan block row: %w", err)

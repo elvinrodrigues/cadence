@@ -120,8 +120,8 @@ func TestUpdateSettingsValidation(t *testing.T) {
 		t.Errorf("expected 400 when target_wake == target_bedtime, got %d: %s", rr.Code, rr.Body.String())
 	}
 
-	// 4. Update only bedtime to equal existing default wake (07:00)
-	equalBedtimePayload := []byte(`{"target_bedtime": "07:00"}`)
+	// 4. Update only bedtime to equal existing default wake (06:30, set by migration 000006)
+	equalBedtimePayload := []byte(`{"target_bedtime": "06:30"}`)
 	req = httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(equalBedtimePayload))
 	req.Header.Set("Content-Type", "application/json")
 	rr = httptest.NewRecorder()

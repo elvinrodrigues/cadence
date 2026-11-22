@@ -59,16 +59,20 @@ func TestMergeIntervals(t *testing.T) {
 
 func TestCalculateDayWorkloadExclusionsAndWarnings(t *testing.T) {
 	t0 := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
-	studyCat := "Study/DSA"
+	studyCat := "DSA"
+	focusType := models.CategoryFocus
 	projCat := "Projects"
 	restCat := "Rest"
-	persCat := "Personal"
+	persCat := "Family"
+	restType := models.CategoryRest
+	socialType := models.CategorySocial
 
 	// 4 hours of Study (09:00 - 13:00)
 	b1 := models.Block{
 		ID:           1,
 		Title:        "DSA Graph Algorithms",
 		CategoryName: &studyCat,
+		CategoryType: &focusType,
 		StartAt:      t0,
 		EndAt:        t0.Add(4 * time.Hour),
 		Status:       models.StatusPlanned,
@@ -81,6 +85,7 @@ func TestCalculateDayWorkloadExclusionsAndWarnings(t *testing.T) {
 		ID:           2,
 		Title:        "Compiler Frontend",
 		CategoryName: &projCat,
+		CategoryType: &focusType,
 		StartAt:      t0.Add(3 * time.Hour), // 12:00
 		EndAt:        t0.Add(6 * time.Hour), // 15:00
 		Status:       models.StatusPlanned,
@@ -91,16 +96,18 @@ func TestCalculateDayWorkloadExclusionsAndWarnings(t *testing.T) {
 		ID:           3,
 		Title:        "Afternoon Nap & Walk",
 		CategoryName: &restCat,
+		CategoryType: &restType,
 		StartAt:      t0.Add(6 * time.Hour),
 		EndAt:        t0.Add(8 * time.Hour),
 		Status:       models.StatusPlanned,
 	}
 
-	// 2 hours of Personal (17:00 - 19:00) -> EXCLUDED from focus hours!
+	// 2 hours of a social category (17:00 - 19:00) -> EXCLUDED from focus hours!
 	b4 := models.Block{
 		ID:           4,
 		Title:        "Family Dinner",
 		CategoryName: &persCat,
+		CategoryType: &socialType,
 		StartAt:      t0.Add(8 * time.Hour),
 		EndAt:        t0.Add(10 * time.Hour),
 		Status:       models.StatusPlanned,
@@ -108,7 +115,7 @@ func TestCalculateDayWorkloadExclusionsAndWarnings(t *testing.T) {
 
 	workload := CalculateDayWorkload("2026-11-19", []models.Block{b1, b2, b3, b4}, 16.0)
 
-	// Focus hours: should be exactly 6.0h (09:00 - 15:00 merged, Rest/Personal excluded)
+	// Focus hours: should be exactly 6.0h (09:00 - 15:00 merged, rest/social types excluded)
 	if workload.FocusHours != 6.0 {
 		t.Errorf("expected focus hours = 6.0, got %f", workload.FocusHours)
 	}
@@ -129,6 +136,7 @@ func TestCalculateDayWorkloadExclusionsAndWarnings(t *testing.T) {
 		ID:           5,
 		Title:        "Evening LeetCode",
 		CategoryName: &studyCat,
+		CategoryType: &focusType,
 		StartAt:      t0.Add(10 * time.Hour),
 		EndAt:        t0.Add(11 * time.Hour),
 		Status:       models.StatusPlanned,
@@ -151,6 +159,7 @@ func TestCalculateDayWorkloadExclusionsAndWarnings(t *testing.T) {
 		ID:           6,
 		Title:        "Late Night Reading",
 		CategoryName: &studyCat,
+		CategoryType: &focusType,
 		StartAt:      t0.Add(11 * time.Hour),
 		EndAt:        t0.Add(14 * time.Hour), // 3 more hours -> 14h total
 		Status:       models.StatusPlanned,
@@ -165,12 +174,14 @@ func TestCalculateDayWorkloadExclusionsAndWarnings(t *testing.T) {
 func TestMidnightCrossingBlocks(t *testing.T) {
 	// Block starts at 23:30 and ends at 00:30 (crosses midnight, 60 minutes)
 	t0 := time.Date(2026, 11, 19, 23, 30, 0, 0, time.UTC)
-	studyCat := "Study/DSA"
+	studyCat := "DSA"
+	focusType := models.CategoryFocus
 
 	b1 := models.Block{
 		ID:           10,
 		Title:        "Late Night DSA",
 		CategoryName: &studyCat,
+		CategoryType: &focusType,
 		StartAt:      t0,
 		EndAt:        t0.Add(60 * time.Minute), // ends 00:30 on Nov 20
 		Status:       models.StatusPlanned,
@@ -202,6 +213,7 @@ func TestMidnightCrossingBlocks(t *testing.T) {
 		ID:           21,
 		Title:        "Block A",
 		CategoryName: &studyCat,
+		CategoryType: &focusType,
 		StartAt:      t0.Add(-30 * time.Minute), // 23:00
 		EndAt:        t0.Add(45 * time.Minute),  // 00:15
 		Status:       models.StatusPlanned,
@@ -210,6 +222,7 @@ func TestMidnightCrossingBlocks(t *testing.T) {
 		ID:           22,
 		Title:        "Block B",
 		CategoryName: &studyCat,
+		CategoryType: &focusType,
 		StartAt:      t0.Add(15 * time.Minute), // 23:45
 		EndAt:        t0.Add(75 * time.Minute), // 00:45
 		Status:       models.StatusPlanned,
@@ -221,5 +234,27 @@ func TestMidnightCrossingBlocks(t *testing.T) {
 	}
 	if len(wlOverlap.OverlappingBlockIDs) != 2 {
 		t.Errorf("expected 2 overlapping block IDs, got %d", len(wlOverlap.OverlappingBlockIDs))
+	}
+}
+
+func TestCountsAsFocusByCategoryType(t *testing.T) {
+	var id int64 = 7
+	focus, leisure := models.CategoryFocus, models.CategoryLeisure
+	cases := []struct {
+		name  string
+		block models.Block
+		want  bool
+	}{
+		{"uncategorized counts as focus", models.Block{}, true},
+		{"focus type", models.Block{CategoryID: &id, CategoryType: &focus}, true},
+		{"leisure type", models.Block{CategoryID: &id, CategoryType: &leisure}, false},
+		{"category without loaded type is not focus", models.Block{CategoryID: &id}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := countsAsFocus(tc.block); got != tc.want {
+				t.Errorf("countsAsFocus() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

@@ -82,7 +82,7 @@ func CalculateAwakeHours(wakeStr, bedtimeStr string) float64 {
 	return float64(diffMins) / 60.0
 }
 
-// CalculateDayWorkload calculates focus hours (excluding Rest/Personal and merging overlaps),
+// CalculateDayWorkload calculates focus hours (blocks in focus-type categories, merging overlaps),
 // total scheduled hours, buffer percentage against awake hours, and identifies overlapping block IDs.
 func CalculateDayWorkload(dateStr string, blocks []models.Block, awakeHours float64) DayWorkload {
 	if awakeHours <= 0 {
@@ -116,12 +116,7 @@ func CalculateDayWorkload(dateStr string, blocks []models.Block, awakeHours floa
 
 		allIntervals = append(allIntervals, TimeInterval{Start: b1.StartAt, End: b1.EndAt})
 
-		// Exclude Rest and Personal from focus hours
-		catName := ""
-		if b1.CategoryName != nil {
-			catName = *b1.CategoryName
-		}
-		if !isExcludedFromFocus(catName) {
+		if countsAsFocus(b1) {
 			focusIntervals = append(focusIntervals, TimeInterval{Start: b1.StartAt, End: b1.EndAt})
 		}
 	}
@@ -176,9 +171,13 @@ func CalculateDayWorkload(dateStr string, blocks []models.Block, awakeHours floa
 	}
 }
 
-func isExcludedFromFocus(categoryName string) bool {
-	c := strings.ToLower(strings.TrimSpace(categoryName))
-	return c == "rest" || c == "personal"
+// countsAsFocus reports whether a block's time is focused work: its category is of type focus.
+// Uncategorized blocks ("General") count as focus, matching how they are planned.
+func countsAsFocus(b models.Block) bool {
+	if b.CategoryType == nil {
+		return b.CategoryID == nil
+	}
+	return *b.CategoryType == models.CategoryFocus
 }
 
 func round1(val float64) float64 {

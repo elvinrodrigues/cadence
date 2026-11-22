@@ -7,12 +7,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"cadence/internal/models"
 )
 
-var ErrNotFound = errors.New("resource not found")
+var (
+	ErrNotFound      = errors.New("resource not found")
+	ErrDuplicateName = errors.New("a category with this name already exists")
+	ErrCategoryInUse = errors.New("category is used by blocks or templates; archive it instead")
+)
 
 type CategoryRepository struct {
 	pool *pgxpool.Pool
@@ -24,9 +29,9 @@ func NewCategoryRepository(pool *pgxpool.Pool) *CategoryRepository {
 
 func (r *CategoryRepository) List(ctx context.Context) ([]models.Category, error) {
 	query := `
-		SELECT id, name, color, created_at, updated_at
+		SELECT id, name, color, type, private, archived, sort_order, created_at, updated_at
 		FROM categories
-		ORDER BY id ASC
+		ORDER BY archived ASC, sort_order ASC, name ASC
 	`
 	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
@@ -37,7 +42,7 @@ func (r *CategoryRepository) List(ctx context.Context) ([]models.Category, error
 	var categories []models.Category
 	for rows.Next() {
 		var c models.Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.Type, &c.Private, &c.Archived, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan category: %w", err)
 		}
 		categories = append(categories, c)
@@ -51,12 +56,12 @@ func (r *CategoryRepository) List(ctx context.Context) ([]models.Category, error
 
 func (r *CategoryRepository) GetByID(ctx context.Context, id int64) (*models.Category, error) {
 	query := `
-		SELECT id, name, color, created_at, updated_at
+		SELECT id, name, color, type, private, archived, sort_order, created_at, updated_at
 		FROM categories
 		WHERE id = $1
 	`
 	var c models.Category
-	err := r.pool.QueryRow(ctx, query, id).Scan(&c.ID, &c.Name, &c.Color, &c.CreatedAt, &c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, id).Scan(&c.ID, &c.Name, &c.Color, &c.Type, &c.Private, &c.Archived, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -69,12 +74,15 @@ func (r *CategoryRepository) GetByID(ctx context.Context, id int64) (*models.Cat
 func (r *CategoryRepository) Create(ctx context.Context, c *models.Category) error {
 	now := time.Now().UTC()
 	query := `
-		INSERT INTO categories (name, color, created_at, updated_at)
-		VALUES ($1, $2, $3, $3)
+		INSERT INTO categories (name, color, type, private, archived, sort_order, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
 		RETURNING id, created_at, updated_at
 	`
-	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, now).Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, c.Type, c.Private, c.Archived, c.SortOrder, now).Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return ErrDuplicateName
+		}
 		return fmt.Errorf("failed to insert category: %w", err)
 	}
 	return nil
@@ -84,28 +92,46 @@ func (r *CategoryRepository) Update(ctx context.Context, c *models.Category) err
 	now := time.Now().UTC()
 	query := `
 		UPDATE categories
-		SET name = $1, color = $2, updated_at = $3
-		WHERE id = $4
-		RETURNING updated_at
+		SET name = $1, color = $2, type = $3, private = $4, archived = $5, sort_order = $6, updated_at = $7
+		WHERE id = $8
+		RETURNING created_at, updated_at
 	`
-	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, now, c.ID).Scan(&c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, c.Type, c.Private, c.Archived, c.SortOrder, now, c.ID).Scan(&c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
+		}
+		if isUniqueViolation(err) {
+			return ErrDuplicateName
 		}
 		return fmt.Errorf("failed to update category: %w", err)
 	}
 	return nil
 }
 
+// Delete removes a category that no block or template uses. A category with history must be
+// archived instead, so past time keeps its category and every metric stays correct.
 func (r *CategoryRepository) Delete(ctx context.Context, id int64) error {
-	query := `DELETE FROM categories WHERE id = $1`
+	query := `
+		DELETE FROM categories c
+		WHERE c.id = $1
+		  AND NOT EXISTS (SELECT 1 FROM blocks WHERE category_id = c.id)
+		  AND NOT EXISTS (SELECT 1 FROM block_templates WHERE category_id = c.id)
+	`
 	cmdTag, err := r.pool.Exec(ctx, query, id)
 	if err != nil {
 		return fmt.Errorf("failed to delete category: %w", err)
 	}
 	if cmdTag.RowsAffected() == 0 {
-		return ErrNotFound
+		if _, err := r.GetByID(ctx, id); err != nil {
+			return err
+		}
+		return ErrCategoryInUse
 	}
 	return nil
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

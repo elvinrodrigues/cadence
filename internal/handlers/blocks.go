@@ -106,6 +106,11 @@ func (h *BlockHandler) Create(w http.ResponseWriter, r *http.Request) {
 	b.TemplateID = nil
 	b.TemplateDate = nil
 
+	if err := b.CheckLoggedTiming(time.Now().UTC()); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "LOGGED_IN_FUTURE"})
+		return
+	}
+
 	if err := h.repo.Create(r.Context(), &b); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create block"})
 		return
@@ -146,6 +151,10 @@ func (h *BlockHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
 			return
 		}
+		if errors.Is(err, models.ErrLoggedBlock) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "LOGGED_BLOCK"})
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
@@ -177,6 +186,10 @@ func (h *BlockHandler) Move(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
+			return
+		}
+		if errors.Is(err, models.ErrLoggedBlock) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "LOGGED_BLOCK"})
 			return
 		}
 		if errors.Is(err, models.ErrMaxMovesExceeded) {
@@ -224,6 +237,10 @@ func (h *BlockHandler) Update(w http.ResponseWriter, r *http.Request) {
 				"error": err.Error(),
 				"code":  "TIME_CHANGE_REQUIRES_MOVE",
 			})
+			return
+		}
+		if errors.Is(err, models.ErrLoggedInFuture) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "LOGGED_IN_FUTURE"})
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update block"})

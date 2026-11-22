@@ -43,6 +43,10 @@ func (h *CategoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.repo.Create(r.Context(), &c); err != nil {
+		if errors.Is(err, repository.ErrDuplicateName) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "DUPLICATE_NAME"})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create category"})
 		return
 	}
@@ -75,6 +79,10 @@ func (h *CategoryHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "category not found"})
 			return
 		}
+		if errors.Is(err, repository.ErrDuplicateName) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "DUPLICATE_NAME"})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update category"})
 		return
 	}
@@ -93,6 +101,10 @@ func (h *CategoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if err := h.repo.Delete(r.Context(), id); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "category not found"})
+			return
+		}
+		if errors.Is(err, repository.ErrCategoryInUse) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "CATEGORY_IN_USE"})
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete category"})
