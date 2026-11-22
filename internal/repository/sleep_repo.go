@@ -34,7 +34,7 @@ func (r *SleepRepository) Upsert(ctx context.Context, log *models.SleepLog) erro
 	query := `
 		INSERT INTO sleep_logs (date, sleep_at, wake_at, quality, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $5)
-		ON CONFLICT (date) DO UPDATE SET
+		ON CONFLICT (user_id, date) DO UPDATE SET
 			sleep_at = EXCLUDED.sleep_at,
 			wake_at = EXCLUDED.wake_at,
 			quality = EXCLUDED.quality,

@@ -52,7 +52,7 @@ func (r *SettingsRepository) Set(ctx context.Context, key, value string) error {
 	query := `
 		INSERT INTO settings (key, value, updated_at)
 		VALUES ($1, $2, $3)
-		ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = $3
+		ON CONFLICT (user_id, key) DO UPDATE SET value = $2, updated_at = $3
 	`
 	_, err := r.pool.Exec(ctx, query, key, value, now)
 	return err

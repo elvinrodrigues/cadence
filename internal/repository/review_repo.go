@@ -56,7 +56,7 @@ func (r *ReviewRepository) CloseDay(ctx context.Context, review *models.DailyRev
 		INSERT INTO daily_reviews (
 			date, rating, wins, misses, count_unresolved, closed_at, created_at, updated_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $6, $6)
-		ON CONFLICT (date) DO UPDATE SET
+		ON CONFLICT (user_id, date) DO UPDATE SET
 			rating = EXCLUDED.rating,
 			wins = EXCLUDED.wins,
 			misses = EXCLUDED.misses,
