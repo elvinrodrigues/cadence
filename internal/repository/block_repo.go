@@ -42,7 +42,7 @@ func (r *BlockRepository) GetDebtBlocks(ctx context.Context, asOf time.Time) ([]
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private, b.task_id, tk.title
+		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		LEFT JOIN tasks tk ON b.task_id = tk.id
@@ -64,7 +64,7 @@ func (r *BlockRepository) ListByRange(ctx context.Context, startUTC, endUTC time
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private, b.task_id, tk.title
+		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		LEFT JOIN tasks tk ON b.task_id = tk.id
@@ -86,7 +86,7 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private, b.task_id, tk.title
+		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		LEFT JOIN tasks tk ON b.task_id = tk.id
@@ -97,7 +97,7 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 		&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 		&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
 		&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
-		&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle,
+		&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle, &b.ActualStartAt, &b.ActualEndAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -248,7 +248,7 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 		    status = $4,
 		    skip_reason = NULL,
 		    updated_at = $3
-		WHERE id = $5 AND kind = 'planned' AND (
+		WHERE id = $5 AND kind = 'planned' AND NOT (actual_start_at IS NOT NULL AND actual_end_at IS NULL) AND (
 		    $3 < (start_at - INTERVAL '24 hours') OR move_count < $6
 		)
 		RETURNING id
@@ -264,7 +264,10 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 			// Check if block exists to distinguish between not found and move limit exceeded
 			var currentMoves int
 			var kind string
-			checkErr := r.pool.QueryRow(ctx, "SELECT move_count, kind FROM blocks WHERE id = $1", id).Scan(&currentMoves, &kind)
+			var running bool
+			checkErr := r.pool.QueryRow(ctx,
+				"SELECT move_count, kind, (actual_start_at IS NOT NULL AND actual_end_at IS NULL) FROM blocks WHERE id = $1", id,
+			).Scan(&currentMoves, &kind, &running)
 			if checkErr != nil {
 				if errors.Is(checkErr, pgx.ErrNoRows) {
 					return nil, ErrNotFound
@@ -273,6 +276,9 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 			}
 			if kind == models.KindLogged {
 				return nil, models.ErrLoggedBlock
+			}
+			if running {
+				return nil, models.ErrBlockRunning
 			}
 			return nil, models.ErrMaxMovesExceeded
 		}
@@ -343,6 +349,116 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
+// Start records that work on a planned block began now. Any other running block is stopped first,
+// so at most one block runs at a time. Starting an already started block keeps its first start time.
+func (r *BlockRepository) Start(ctx context.Context, id int64, now time.Time) (*models.Block, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin start transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var kind string
+	var started, stopped bool
+	err = tx.QueryRow(ctx, `
+		SELECT kind, actual_start_at IS NOT NULL, actual_end_at IS NOT NULL
+		FROM blocks WHERE id = $1 FOR UPDATE`, id).Scan(&kind, &started, &stopped)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to load block: %w", err)
+	}
+	if kind != models.KindPlanned {
+		return nil, models.ErrLoggedBlock
+	}
+
+	now = now.UTC()
+	if _, err := tx.Exec(ctx, `
+		UPDATE blocks
+		SET actual_end_at = GREATEST($1::timestamptz, actual_start_at + INTERVAL '1 second'), updated_at = $1
+		WHERE actual_start_at IS NOT NULL AND actual_end_at IS NULL AND id <> $2`, now, id); err != nil {
+		return nil, fmt.Errorf("failed to stop running block: %w", err)
+	}
+	// Resume: a stopped block that is started again keeps its first start and runs until the next stop.
+	if _, err := tx.Exec(ctx, `
+		UPDATE blocks
+		SET actual_start_at = COALESCE(actual_start_at, $1), actual_end_at = NULL, updated_at = $1
+		WHERE id = $2`, now, id); err != nil {
+		return nil, fmt.Errorf("failed to start block: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit start: %w", err)
+	}
+	return r.GetByID(ctx, id)
+}
+
+// Stop records that work on a running block ended now.
+func (r *BlockRepository) Stop(ctx context.Context, id int64, now time.Time) (*models.Block, error) {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE blocks
+		SET actual_end_at = GREATEST($1::timestamptz, actual_start_at + INTERVAL '1 second'), updated_at = $1
+		WHERE id = $2 AND actual_start_at IS NOT NULL AND actual_end_at IS NULL`, now.UTC(), id)
+	if err != nil {
+		return nil, fmt.Errorf("failed to stop block: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		b, err := r.GetByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if b.ActualStartAt == nil {
+			return nil, models.ErrNotStarted
+		}
+		return b, nil // already stopped: idempotent
+	}
+	return r.GetByID(ctx, id)
+}
+
+// SetActual corrects the recorded actual times (both nil clears them).
+func (r *BlockRepository) SetActual(ctx context.Context, id int64, start, end *time.Time, now time.Time) (*models.Block, error) {
+	if end != nil && start == nil {
+		return nil, models.ErrInvalidActualTimes
+	}
+	limit := now.UTC().Add(models.LoggedFutureTolerance)
+	if (start != nil && start.After(limit)) || (end != nil && (end.After(limit) || !end.After(*start))) {
+		return nil, models.ErrInvalidActualTimes
+	}
+	var startArg, endArg any
+	if start != nil {
+		startArg = start.UTC()
+	}
+	if end != nil {
+		endArg = end.UTC()
+	}
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE blocks SET actual_start_at = $1, actual_end_at = $2, updated_at = $3
+		WHERE id = $4 AND kind = 'planned'`, startArg, endArg, now.UTC(), id)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, models.ErrAnotherRunning
+		}
+		return nil, fmt.Errorf("failed to set actual times: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, r.notFoundOrLogged(ctx, id)
+	}
+	return r.GetByID(ctx, id)
+}
+
+// Running returns the block currently being worked on, or nil.
+func (r *BlockRepository) Running(ctx context.Context) (*models.Block, error) {
+	var id int64
+	err := r.pool.QueryRow(ctx, `SELECT id FROM blocks WHERE actual_start_at IS NOT NULL AND actual_end_at IS NULL`).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to find running block: %w", err)
+	}
+	return r.GetByID(ctx, id)
+}
+
 // notFoundOrLogged distinguishes a missing block from a logged one after a planned-only update matched no row.
 func (r *BlockRepository) notFoundOrLogged(ctx context.Context, id int64) error {
 	var kind string
@@ -364,7 +480,7 @@ func scanBlocks(rows pgx.Rows) ([]models.Block, error) {
 			&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 			&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
 			&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
-			&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle,
+			&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle, &b.ActualStartAt, &b.ActualEndAt,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan block row: %w", err)

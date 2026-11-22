@@ -41,6 +41,10 @@ var (
 	ErrLoggedBlock                 = errors.New("logged blocks are records of past time; edit or delete them instead")
 	ErrLoggedInFuture              = errors.New("logged time cannot end in the future")
 	ErrInvalidKind                 = errors.New("kind must be planned or logged")
+	ErrNotStarted                  = errors.New("block has not been started")
+	ErrBlockRunning                = errors.New("stop the block before moving it")
+	ErrAnotherRunning              = errors.New("another block is already running; stop it first")
+	ErrInvalidActualTimes          = errors.New("actual end must be after actual start, and neither can be in the future")
 	ErrCannotDeleteNearOrPastBlock = errors.New("blocks starting within 24 hours or in the past cannot be deleted; mark them skipped with a skip reason instead")
 )
 
@@ -61,27 +65,29 @@ var ValidSkipReasons = map[string]bool{
 }
 
 type Block struct {
-	ID              int64     `json:"id"`
-	Title           string    `json:"title"`
-	CategoryID      *int64    `json:"category_id"`
-	CategoryName    *string   `json:"category_name,omitempty"`
-	CategoryColor   *string   `json:"category_color,omitempty"`
-	StartAt         time.Time `json:"start_at"`
-	EndAt           time.Time `json:"end_at"`
-	Status          string    `json:"status"`
-	Kind            string    `json:"kind"`
-	CategoryType    *string   `json:"category_type,omitempty"`
-	CategoryPrivate *bool     `json:"category_private,omitempty"`
-	TaskID          *int64    `json:"task_id"`
-	TaskTitle       *string   `json:"task_title,omitempty"`
-	SkipReason      *string   `json:"skip_reason"`
-	MoveCount       int       `json:"move_count"`
-	Note            string    `json:"note"`
-	TemplateID      *int64    `json:"template_id"`
-	TemplateDate    *string   `json:"template_date,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	Warnings        []string  `json:"warnings,omitempty"`
+	ID              int64      `json:"id"`
+	Title           string     `json:"title"`
+	CategoryID      *int64     `json:"category_id"`
+	CategoryName    *string    `json:"category_name,omitempty"`
+	CategoryColor   *string    `json:"category_color,omitempty"`
+	StartAt         time.Time  `json:"start_at"`
+	EndAt           time.Time  `json:"end_at"`
+	Status          string     `json:"status"`
+	Kind            string     `json:"kind"`
+	CategoryType    *string    `json:"category_type,omitempty"`
+	CategoryPrivate *bool      `json:"category_private,omitempty"`
+	TaskID          *int64     `json:"task_id"`
+	TaskTitle       *string    `json:"task_title,omitempty"`
+	ActualStartAt   *time.Time `json:"actual_start_at"`
+	ActualEndAt     *time.Time `json:"actual_end_at"`
+	SkipReason      *string    `json:"skip_reason"`
+	MoveCount       int        `json:"move_count"`
+	Note            string     `json:"note"`
+	TemplateID      *int64     `json:"template_id"`
+	TemplateDate    *string    `json:"template_date,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	Warnings        []string   `json:"warnings,omitempty"`
 }
 
 // Duration returns the total duration of the block.

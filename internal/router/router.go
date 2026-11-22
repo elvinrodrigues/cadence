@@ -62,6 +62,7 @@ func New(
 
 	// Daily Review endpoints
 	mux.HandleFunc("GET /api/review/day", reviewH.GetDay)
+	mux.HandleFunc("GET /api/review/week", reviewH.GetWeek)
 	mux.HandleFunc("POST /api/review/day/close", reviewH.CloseDay)
 
 	// Task endpoints
@@ -85,9 +86,13 @@ func New(
 	mux.HandleFunc("GET /api/blocks/week", blockH.Week)
 	mux.HandleFunc("GET /api/blocks/upcoming", blockH.Upcoming)
 	mux.HandleFunc("GET /api/blocks/debt", blockH.Debt)
+	mux.HandleFunc("GET /api/blocks/running", blockH.Running)
 	mux.HandleFunc("POST /api/blocks", blockH.Create)
 	mux.HandleFunc("PATCH /api/blocks/{id}/status", blockH.UpdateStatus)
 	mux.HandleFunc("PATCH /api/blocks/{id}/move", blockH.Move)
+	mux.HandleFunc("POST /api/blocks/{id}/start", blockH.Start)
+	mux.HandleFunc("POST /api/blocks/{id}/stop", blockH.Stop)
+	mux.HandleFunc("PUT /api/blocks/{id}/actual", blockH.SetActual)
 	mux.HandleFunc("PUT /api/blocks/{id}", blockH.Update)
 	mux.HandleFunc("DELETE /api/blocks/{id}", blockH.Delete)
 

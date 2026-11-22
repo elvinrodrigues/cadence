@@ -60,8 +60,9 @@ func main() {
 		log.Fatalf("Push key setup error: %v", err)
 	}
 	scheduler := &notify.Scheduler{
-		Store:    pushRepo,
-		Settings: settingsRepo,
+		Store:     pushRepo,
+		Settings:  settingsRepo,
+		Templates: templateRepo,
 		Pusher: notify.WebPusher{
 			Keys:       vapidKeys,
 			Subscriber: cfg.PublicURL,

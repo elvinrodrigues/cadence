@@ -142,7 +142,7 @@ func Due(snap Snapshot) []Notification {
 		if len(lines) > 0 {
 			out = append(out, Notification{
 				Key: "morning:" + today, Title: "Good morning", Body: strings.Join(lines, " "),
-				URL: "/", Tag: "morning",
+				URL: "/?routine=morning", Tag: "morning",
 			})
 		}
 	}
@@ -153,7 +153,7 @@ func Due(snap Snapshot) []Notification {
 			body = fmt.Sprintf("%s still planned. %s", plural(snap.UnresolvedToday, "block"), body)
 		}
 		out = append(out, Notification{
-			Key: "close:" + today, Title: "Close the day", Body: body, URL: "/", Tag: "close-day",
+			Key: "close:" + today, Title: "Close the day", Body: body, URL: "/?routine=evening", Tag: "close-day",
 		})
 	}
 	return out

@@ -32,6 +32,7 @@ var knownSettings = map[string]bool{
 	"target_wake": true, "target_bedtime": true, "close_day_time": true,
 	"notify_block_start": true, "notify_block_end": true, "notify_morning": true, "notify_close_day": true,
 	"notify_lead_min": true, "quiet_start": true, "quiet_end": true,
+	"auto_apply_templates": true,
 }
 
 func isValidTimeFormat(val string) bool {
@@ -67,7 +68,7 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, key := range []string{"notify_block_start", "notify_block_end", "notify_morning", "notify_close_day"} {
+	for _, key := range []string{"notify_block_start", "notify_block_end", "notify_morning", "notify_close_day", "auto_apply_templates"} {
 		if val, exists := body[key]; exists && val != "true" && val != "false" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("%s must be true or false", key)})
 			return

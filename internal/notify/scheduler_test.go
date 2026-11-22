@@ -129,3 +129,41 @@ func TestTickWithoutDevicesDoesNothing(t *testing.T) {
 		t.Errorf("nothing should be claimed or sent without devices")
 	}
 }
+
+type fakeApplier struct{ weeks []string }
+
+func (a *fakeApplier) ApplyTemplates(_ context.Context, week string, _ time.Time) (int, error) {
+	a.weeks = append(a.weeks, week)
+	return 0, nil
+}
+
+func TestTemplatesAppliedOncePerDayWithoutDevices(t *testing.T) {
+	store := &fakeStore{claimed: map[string]bool{}}
+	applier := &fakeApplier{}
+	s := &Scheduler{Store: store, Settings: fakeSettings(defaults()), Pusher: &fakePusher{}, Templates: applier}
+
+	// Wednesday 25 Nov 2026: this week starts Mon 23 Nov, next week Mon 30 Nov.
+	for _, at := range []string{"2026-11-25 00:01", "2026-11-25 09:00", "2026-11-25 23:59"} {
+		if err := s.Tick(context.Background(), ist(t, at)); err != nil {
+			t.Fatalf("tick: %v", err)
+		}
+	}
+	if len(applier.weeks) != 2 || applier.weeks[0] != "2026-11-23" || applier.weeks[1] != "2026-11-30" {
+		t.Fatalf("applied weeks = %v, want [2026-11-23 2026-11-30] once", applier.weeks)
+	}
+	if err := s.Tick(context.Background(), ist(t, "2026-11-26 00:01")); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	if len(applier.weeks) != 4 {
+		t.Errorf("expected another application on the next day, got %v", applier.weeks)
+	}
+
+	off := defaults()
+	off["auto_apply_templates"] = "false"
+	applier2 := &fakeApplier{}
+	s2 := &Scheduler{Store: &fakeStore{claimed: map[string]bool{}}, Settings: fakeSettings(off), Pusher: &fakePusher{}, Templates: applier2}
+	_ = s2.Tick(context.Background(), ist(t, "2026-11-25 09:00"))
+	if len(applier2.weeks) != 0 {
+		t.Errorf("auto-apply disabled, but applied %v", applier2.weeks)
+	}
+}

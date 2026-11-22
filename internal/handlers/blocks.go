@@ -196,6 +196,10 @@ func (h *BlockHandler) Move(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "LOGGED_BLOCK"})
 			return
 		}
+		if errors.Is(err, models.ErrBlockRunning) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "BLOCK_RUNNING"})
+			return
+		}
 		if errors.Is(err, models.ErrMaxMovesExceeded) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{
 				"error": err.Error(),
@@ -404,10 +408,102 @@ func (h *BlockHandler) Upcoming(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"start_date":   todayStr,
-		"days_count":   daysCount,
-		"debt_count":   len(debtBlocks),
-		"debt_blocks":  debtBlocks,
-		"days":         days,
+		"start_date":  todayStr,
+		"days_count":  daysCount,
+		"debt_count":  len(debtBlocks),
+		"debt_blocks": debtBlocks,
+		"days":        days,
 	})
+}
+
+func blockID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid block id"})
+		return 0, false
+	}
+	return id, true
+}
+
+func writeActualError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
+	case errors.Is(err, models.ErrLoggedBlock):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "LOGGED_BLOCK"})
+	case errors.Is(err, models.ErrNotStarted):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "NOT_STARTED"})
+	case errors.Is(err, models.ErrAnotherRunning):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "ANOTHER_RUNNING"})
+	case errors.Is(err, models.ErrInvalidActualTimes):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "INVALID_ACTUAL_TIMES"})
+	default:
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update actual times"})
+	}
+}
+
+// Start handles POST /api/blocks/{id}/start: records that work began now (stops any other running block).
+func (h *BlockHandler) Start(w http.ResponseWriter, r *http.Request) {
+	id, ok := blockID(w, r)
+	if !ok {
+		return
+	}
+	b, err := h.repo.Start(r.Context(), id, time.Now().UTC())
+	if err != nil {
+		writeActualError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+// Stop handles POST /api/blocks/{id}/stop: records that work ended now.
+func (h *BlockHandler) Stop(w http.ResponseWriter, r *http.Request) {
+	id, ok := blockID(w, r)
+	if !ok {
+		return
+	}
+	b, err := h.repo.Stop(r.Context(), id, time.Now().UTC())
+	if err != nil {
+		writeActualError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+type actualRequest struct {
+	ActualStartAt *time.Time `json:"actual_start_at"`
+	ActualEndAt   *time.Time `json:"actual_end_at"`
+}
+
+// SetActual handles PUT /api/blocks/{id}/actual to correct or clear the recorded times.
+func (h *BlockHandler) SetActual(w http.ResponseWriter, r *http.Request) {
+	id, ok := blockID(w, r)
+	if !ok {
+		return
+	}
+	var req actualRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	b, err := h.repo.SetActual(r.Context(), id, req.ActualStartAt, req.ActualEndAt, time.Now().UTC())
+	if err != nil {
+		writeActualError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+// Running handles GET /api/blocks/running: the block being worked on now, or null.
+func (h *BlockHandler) Running(w http.ResponseWriter, r *http.Request) {
+	b, err := h.repo.Running(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load running block"})
+		return
+	}
+	if b == nil {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
 }

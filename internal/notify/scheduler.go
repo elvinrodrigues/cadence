@@ -37,6 +37,11 @@ type Settings interface {
 	GetAll(ctx context.Context) (map[string]string, error)
 }
 
+// TemplateApplier creates blocks from recurring templates for a week (idempotent, future blocks only).
+type TemplateApplier interface {
+	ApplyTemplates(ctx context.Context, weekStartKolkata string, nowUTC time.Time) (int, error)
+}
+
 // Pusher delivers one encrypted message to one subscription and returns the push service's status code.
 type Pusher interface {
 	Push(ctx context.Context, sub repository.PushSubscription, payload []byte, ttl time.Duration) (int, error)
@@ -106,10 +111,11 @@ func (w WebPusher) Push(ctx context.Context, sub repository.PushSubscription, pa
 
 // Scheduler checks once a minute which reminders are due and sends each one once.
 type Scheduler struct {
-	Store    Store
-	Settings Settings
-	Pusher   Pusher
-	Now      func() time.Time
+	Store     Store
+	Settings  Settings
+	Pusher    Pusher
+	Templates TemplateApplier // optional: applies recurring templates once a day
+	Now       func() time.Time
 }
 
 func (s *Scheduler) Run(ctx context.Context) {
@@ -142,8 +148,20 @@ func (s *Scheduler) now() time.Time {
 	return time.Now().UTC()
 }
 
-// Tick evaluates and sends reminders for one moment in time.
+// Tick runs the once-a-day template application and evaluates and sends reminders for one moment.
 func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
+	settings, err := s.Settings.GetAll(ctx)
+	if err != nil {
+		return err
+	}
+	today := timezone.FormatInKolkata(now, "2006-01-02")
+
+	if s.Templates != nil && settings["auto_apply_templates"] != "false" {
+		if err := s.applyTemplatesOnce(ctx, today, now); err != nil {
+			log.Printf("reminders: templates: %v", err)
+		}
+	}
+
 	subs, err := s.Store.Subscriptions(ctx)
 	if err != nil {
 		return err
@@ -151,17 +169,12 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 	if len(subs) == 0 {
 		return nil
 	}
-	settings, err := s.Settings.GetAll(ctx)
-	if err != nil {
-		return err
-	}
 	prefs := ParsePrefs(settings)
 
 	blocks, err := s.Store.PlannedBlocksAround(ctx, now.Add(-endGrace), now.Add(prefs.Lead))
 	if err != nil {
 		return err
 	}
-	today := timezone.FormatInKolkata(now, "2006-01-02")
 	dayStart, dayEnd, err := timezone.DayBoundsKolkata(today)
 	if err != nil {
 		return err
@@ -212,4 +225,24 @@ func (s *Scheduler) Send(ctx context.Context, subs []repository.PushSubscription
 		}
 	}
 	return sent
+}
+
+// applyTemplatesOnce applies recurring templates to this week and next week, once per IST day.
+// Applying is idempotent and only creates future blocks; deleted occurrences stay deleted.
+func (s *Scheduler) applyTemplatesOnce(ctx context.Context, today string, now time.Time) error {
+	fresh, err := s.Store.Claim(ctx, "templates:"+today)
+	if err != nil || !fresh {
+		return err
+	}
+	day, err := time.ParseInLocation("2006-01-02", today, timezone.KolkataLocation)
+	if err != nil {
+		return err
+	}
+	monday := day.AddDate(0, 0, -(models.TimeWeekdayToCadenceDay(day.Weekday()) - 1))
+	for _, week := range []time.Time{monday, monday.AddDate(0, 0, 7)} {
+		if _, err := s.Templates.ApplyTemplates(ctx, week.Format("2006-01-02"), now); err != nil {
+			return err
+		}
+	}
+	return nil
 }

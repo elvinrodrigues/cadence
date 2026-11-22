@@ -81,3 +81,25 @@ func (h *ReviewHandler) CloseDay(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, review)
 }
+
+// GetWeek handles GET /api/review/week?date=YYYY-MM-DD (any day in the week; defaults to this week).
+func (h *ReviewHandler) GetWeek(w http.ResponseWriter, r *http.Request) {
+	now := time.Now().UTC()
+	dateStr := r.URL.Query().Get("date")
+	if dateStr == "" {
+		dateStr = timezone.FormatInKolkata(now, "2006-01-02")
+	}
+	day, err := time.ParseInLocation("2006-01-02", dateStr, timezone.KolkataLocation)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "date must be YYYY-MM-DD"})
+		return
+	}
+	monday := day.AddDate(0, 0, -(models.TimeWeekdayToCadenceDay(day.Weekday()) - 1)).Format("2006-01-02")
+
+	summary, err := h.repo.WeekSummary(r.Context(), monday, now)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to build week summary"})
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
