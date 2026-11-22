@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Block, Task } from '@/lib/types';
-import { formatTimeKolkata } from '@/lib/timezone';
+import { formatTimeKolkata, tomorrowOf } from '@/lib/timezone';
 import { dueLabel } from '@/lib/tasks';
 import { api, ApiError } from '@/lib/api';
 import { useAppData } from '@/components/providers/AppDataProvider';
@@ -61,6 +61,28 @@ export function DebtDrawer({
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       const msg = err instanceof Error ? err.message : 'Failed to drop task';
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleDueTomorrow = async (task: Task) => {
+    const tomorrow = tomorrowOf(currentDate);
+    try {
+      await api.updateTask(task.id, {
+        title: task.title,
+        notes: task.notes,
+        category_id: task.category_id,
+        priority: task.priority,
+        due_date: tomorrow,
+        estimate_min: task.estimate_min,
+      });
+      showToast('Due date set to tomorrow', 'success');
+      setTaskList((prev) => prev.filter((t) => t.id !== task.id));
+      await refreshDebt();
+      onTaskResolved?.();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      const msg = err instanceof Error ? err.message : 'Failed to update due date';
       showToast(msg, 'error');
     }
   };
@@ -262,6 +284,13 @@ export function DebtDrawer({
                         onClick={() => handleTaskDone(task)}
                       >
                         <Icon name="check" size={14} /> Done
+                      </button>
+                      <button
+                        type="button"
+                        className="action-btn btn-sm"
+                        onClick={() => handleDueTomorrow(task)}
+                      >
+                        Due tomorrow
                       </button>
                       <button
                         type="button"

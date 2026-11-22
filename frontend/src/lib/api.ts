@@ -22,6 +22,10 @@ import {
   TaskStatus,
   CreateTaskPayload,
   UpdateTaskPayload,
+  PushKeyResponse,
+  PushStatusResponse,
+  PushSubscriptionPayload,
+  PushTestResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -54,7 +58,7 @@ export async function apiRequest<T = unknown>(
   // For mutating calls, ensure Content-Type is application/json
   if (
     options.method &&
-    ['POST', 'PUT', 'PATCH'].includes(options.method.toUpperCase())
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(options.method.toUpperCase())
   ) {
     defaultHeaders['Content-Type'] = 'application/json';
   }
@@ -281,5 +285,24 @@ export const api = {
   deleteTask: (id: number) =>
     apiRequest<{ ok: boolean }>(`/api/tasks/${id}`, {
       method: 'DELETE',
+    }),
+
+  // Push
+  getPushKey: () => apiRequest<PushKeyResponse>('/api/push/key'),
+  getPushStatus: () => apiRequest<PushStatusResponse>('/api/push/status'),
+  subscribePush: (sub: PushSubscriptionPayload) =>
+    apiRequest<{ ok: boolean }>('/api/push/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify(sub),
+    }),
+  unsubscribePush: (endpoint: string) =>
+    apiRequest<{ ok: boolean }>('/api/push/subscriptions', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint }),
+    }),
+  testPush: () =>
+    apiRequest<PushTestResponse>('/api/push/test', {
+      method: 'POST',
     }),
 };

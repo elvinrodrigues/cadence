@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { CreateBlockPayload, Task } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { groupTasks, dueLabel, taskProgressLabel } from '@/lib/tasks';
-import { addDays } from '@/lib/timezone';
+import { addDays, tomorrowOf } from '@/lib/timezone';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
@@ -206,6 +206,28 @@ export default function TasksPage() {
         const msg = err instanceof Error ? err.message : 'Action failed';
         showToast(msg, 'error');
       }
+    }
+  };
+
+  const handleSetDueTomorrow = async (task: Task) => {
+    setMenuTaskId(null);
+    const tomorrow = tomorrowOf(currentDate);
+    try {
+      await api.updateTask(task.id, {
+        title: task.title,
+        notes: task.notes,
+        category_id: task.category_id,
+        priority: task.priority,
+        due_date: tomorrow,
+        estimate_min: task.estimate_min,
+      });
+      showToast('Due date set to tomorrow', 'success');
+      await loadData();
+      await refreshDebt();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      const msg = err instanceof Error ? err.message : 'Failed to update due date';
+      showToast(msg, 'error');
     }
   };
 
@@ -528,6 +550,13 @@ export default function TasksPage() {
                                     }}
                                   >
                                     Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="menu-item-btn"
+                                    onClick={() => handleSetDueTomorrow(task)}
+                                  >
+                                    Due tomorrow
                                   </button>
                                   <button
                                     type="button"

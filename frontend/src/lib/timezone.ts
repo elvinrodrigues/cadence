@@ -129,3 +129,15 @@ export function dateInKolkata(iso: string): string {
     day: '2-digit',
   }).format(new Date(iso));
 }
+
+// Shifts an ISO UTC date string by `days` days using UTC ms + 86400000 * days.
+export function shiftIsoByDays(iso: string, days: number): string {
+  const ms = Date.parse(iso);
+  const shifted = new Date(ms + days * 86400000);
+  return shifted.toISOString();
+}
+
+// Returns the date string (YYYY-MM-DD) for tomorrow of dateStr.
+export function tomorrowOf(dateStr: string): string {
+  return addDays(dateStr, 1);
+}

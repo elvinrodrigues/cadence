@@ -252,3 +252,26 @@ export interface CloseDayPayload {
   wins: string;
   misses: string;
 }
+
+export interface PushSubscriptionKeys {
+  p256dh: string;
+  auth: string;
+}
+
+export interface PushSubscriptionPayload {
+  endpoint: string;
+  keys: PushSubscriptionKeys;
+}
+
+export interface PushKeyResponse {
+  public_key: string;
+}
+
+export interface PushStatusResponse {
+  devices: number;
+}
+
+export interface PushTestResponse {
+  devices: number;
+  sent: number;
+}

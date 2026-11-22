@@ -221,14 +221,24 @@ export function BlockCard({
               Skip
             </button>
             {!resolved ? (
-              <button
-                type="button"
-                className="action-btn btn-sm"
-                data-action="move"
-                onClick={(e) => handleActionClick(e, 'move')}
-              >
-                Move <Icon name="arrowRight" size={14} />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  data-action="push-tomorrow"
+                  onClick={(e) => handleActionClick(e, 'push-tomorrow')}
+                >
+                  Push to tomorrow
+                </button>
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  data-action="move"
+                  onClick={(e) => handleActionClick(e, 'move')}
+                >
+                  Move <Icon name="arrowRight" size={14} />
+                </button>
+              </>
             ) : null}
             <button
               type="button"

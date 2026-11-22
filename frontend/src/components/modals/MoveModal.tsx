@@ -6,6 +6,7 @@ import {
   formatTimeKolkata,
   kolkataTimeToUTC,
   addDays,
+  shiftIsoByDays,
 } from '@/lib/timezone';
 import {
   ModalHeader,
@@ -17,7 +18,7 @@ import {
 interface MoveModalProps {
   block: Block;
   onClose: () => void;
-  onMove: (newStartAt: string, newEndAt: string) => void;
+  onMove: (newStartAt: string, newEndAt: string, isTomorrow?: boolean) => void;
   onDrop?: () => void;
 }
 
@@ -87,6 +88,21 @@ export function MoveModal({ block, onClose, onMove, onDrop }: MoveModalProps) {
     <>
       <ModalHeader title="Move block" sub={block.title} onClose={onClose} />
       {note}
+      <div style={{ marginBottom: '14px' }}>
+        <button
+          type="button"
+          className="action-btn btn-sm"
+          style={{ width: '100%', justifyContent: 'center' }}
+          onClick={() => {
+            const newStart = shiftIsoByDays(block.start_at, 1);
+            const newEnd = shiftIsoByDays(block.end_at, 1);
+            onMove(newStart, newEnd, true);
+            onClose();
+          }}
+        >
+          Tomorrow, same time
+        </button>
+      </div>
       <form id="move-block-form" onSubmit={handleSubmit}>
         <div className="form-group">
           <label className="form-label" htmlFor="move-date">

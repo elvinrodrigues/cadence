@@ -13,6 +13,7 @@ interface DueTasksCardProps {
   pinnedTaskIds: Set<number>;
   onToggleDone: (task: Task) => void;
   onPlanTask: (task: Task) => void;
+  onDueTomorrow?: (task: Task) => void;
 }
 
 export function DueTasksCard({
@@ -22,6 +23,7 @@ export function DueTasksCard({
   pinnedTaskIds,
   onToggleDone,
   onPlanTask,
+  onDueTomorrow,
 }: DueTasksCardProps) {
   // Hidden when viewed day is in the past
   if (viewDate < currentDate) {
@@ -128,14 +130,26 @@ export function DueTasksCard({
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="action-btn btn-sm"
-                style={{ padding: '0 8px', height: '24px', fontSize: '11px' }}
-                onClick={() => onPlanTask(task)}
-              >
-                Plan
-              </button>
+              <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                {onDueTomorrow ? (
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    style={{ padding: '0 8px', height: '24px', fontSize: '11px' }}
+                    onClick={() => onDueTomorrow(task)}
+                  >
+                    Due tomorrow
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  style={{ padding: '0 8px', height: '24px', fontSize: '11px' }}
+                  onClick={() => onPlanTask(task)}
+                >
+                  Plan
+                </button>
+              </div>
             </div>
           );
         })}

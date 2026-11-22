@@ -144,6 +144,14 @@ export function WeekBlock({
                 <button
                   type="button"
                   className="action-btn btn-sm"
+                  data-action="push-tomorrow"
+                  onClick={(e) => handleActionClick(e, 'push-tomorrow')}
+                >
+                  Push to tomorrow
+                </button>
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
                   data-action="move"
                   onClick={(e) => handleActionClick(e, 'move')}
                 >

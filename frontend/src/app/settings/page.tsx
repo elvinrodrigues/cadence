@@ -9,6 +9,7 @@ import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { Icon } from '@/components/Icon';
 import { CategoryModal } from '@/components/modals/CategoryModal';
+import { RemindersSettings } from '@/components/settings/RemindersSettings';
 
 interface DaySettingsFormProps {
   settings: Settings;
@@ -106,12 +107,13 @@ export default function SettingsPage() {
   const isLoaded = settingsLoaded || Object.keys(settings).length > 0;
 
   const handleSaveDay = async (vals: { wake: string; bedtime: string; closeDayTime: string }) => {
-    await api.updateSettings({
-      ...settings,
-      target_wake: vals.wake,
-      target_bedtime: vals.bedtime,
-      close_day_time: vals.closeDayTime,
-    });
+    const changed: Record<string, string> = {};
+    if (vals.wake !== settings.target_wake) changed.target_wake = vals.wake;
+    if (vals.bedtime !== settings.target_bedtime) changed.target_bedtime = vals.bedtime;
+    if (vals.closeDayTime !== settings.close_day_time) changed.close_day_time = vals.closeDayTime;
+    if (Object.keys(changed).length > 0) {
+      await api.updateSettings(changed);
+    }
     showToast('Settings saved', 'success');
     await refreshSettings();
   };
@@ -174,6 +176,13 @@ export default function SettingsPage() {
           onSave={handleSaveDay}
         />
       </section>
+
+      <RemindersSettings
+        key={isLoaded ? 'reminders-loaded' : 'reminders-loading'}
+        settings={settings}
+        isLoaded={isLoaded}
+        onRefreshSettings={refreshSettings}
+      />
 
       <section className="settings-section" aria-labelledby="settings-categories-title">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>

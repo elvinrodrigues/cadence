@@ -1,7 +1,7 @@
 'use client';
 
-import React, { Suspense, useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'next/navigation';
+import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Block,
   CloseDayPayload,
@@ -14,7 +14,7 @@ import {
   Task,
 } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
-import { addDays, dateInKolkata, getCurrentISTClock } from '@/lib/timezone';
+import { addDays, dateInKolkata, getCurrentISTClock, tomorrowOf } from '@/lib/timezone';
 import {
   logPrefill,
   minutesIntoDay,
@@ -44,18 +44,23 @@ import { CloseDayModal } from '@/components/modals/CloseDayModal';
 import { SkipReasonModal } from '@/components/modals/SkipReasonModal';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
 import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
+import { ReminderPromptCard } from '@/components/today/ReminderPromptCard';
+import { CheckInModal } from '@/components/modals/CheckInModal';
 
 interface TodayViewReadyProps {
   viewDate: string;
   today: string;
+  checkinParam?: string | null;
   onSetViewDate: (dateStr: string) => void;
 }
 
 function TodayViewReady({
   viewDate,
   today,
+  checkinParam,
   onSetViewDate,
 }: TodayViewReadyProps) {
+  const router = useRouter();
   const { categories, settings, debt, overdueTasks, now, isDesktop, refreshDebt } =
     useAppData();
   const { showToast } = useToast();
@@ -68,6 +73,8 @@ function TodayViewReady({
   const [pinnedTasks, setPinnedTasks] = useState<Task[]>([]);
   const [openTasks, setOpenTasks] = useState<Task[]>([]);
   const [openBlockIds, setOpenBlockIds] = useState<Set<number>>(new Set());
+  const [dataLoaded, setDataLoaded] = useState(false);
+  const handledCheckinRef = useRef<string | null>(null);
 
   // Reset open cards when viewing a different date
   useEffect(() => {
@@ -121,6 +128,7 @@ function TodayViewReady({
       setTodayReview(fetchedReview);
       setPinnedTasks(fetchedPinned || []);
       setOpenTasks(fetchedOpen || []);
+      setDataLoaded(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       showToast('Failed to load today', 'error');
@@ -145,6 +153,7 @@ function TodayViewReady({
         setTodayReview(r);
         setPinnedTasks(p || []);
         setOpenTasks(o || []);
+        setDataLoaded(true);
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) return;
@@ -159,6 +168,51 @@ function TodayViewReady({
   const { handleBlockAction } = useBlockActions({
     onRefreshScreen: loadDayData,
   });
+
+  useEffect(() => {
+    if (
+      !checkinParam ||
+      handledCheckinRef.current === checkinParam ||
+      !dataLoaded
+    ) {
+      return;
+    }
+    handledCheckinRef.current = checkinParam;
+
+    const targetId = parseInt(checkinParam, 10);
+    const block = blocks.find((b) => b.id === targetId);
+
+    if (typeof window !== 'undefined') {
+      const currentParams = new URLSearchParams(window.location.search);
+      currentParams.delete('checkin');
+      const qs = currentParams.toString();
+      const newUrl = qs ? `/?${qs}` : '/';
+      router.replace(newUrl);
+    }
+
+    if (block) {
+      if (block.kind === 'planned' && block.status === 'planned') {
+        openModal(
+          <CheckInModal
+            block={block}
+            onClose={closeModal}
+            onAction={handleBlockAction}
+          />
+        );
+      } else {
+        showToast('Already marked');
+      }
+    }
+  }, [
+    checkinParam,
+    dataLoaded,
+    blocks,
+    router,
+    openModal,
+    closeModal,
+    handleBlockAction,
+    showToast,
+  ]);
 
   const toggleBlockOpen = useCallback((id: number) => {
     setOpenBlockIds((prev) => {
@@ -296,6 +350,31 @@ function TodayViewReady({
       }
     },
     [refreshDebt, loadDayData, showToast]
+  );
+
+  const handleTaskDueTomorrow = useCallback(
+    async (task: Task) => {
+      try {
+        const tomorrow = tomorrowOf(today);
+        await api.updateTask(task.id, {
+          title: task.title,
+          notes: task.notes,
+          category_id: task.category_id,
+          priority: task.priority,
+          due_date: tomorrow,
+          estimate_min: task.estimate_min,
+        });
+        showToast('Due date set to tomorrow', 'success');
+        await refreshDebt();
+        await loadDayData();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) return;
+        const msg =
+          err instanceof Error ? err.message : 'Failed to update due date';
+        showToast(msg, 'error');
+      }
+    },
+    [today, refreshDebt, loadDayData, showToast]
   );
 
   const handlePlanTask = useCallback(
@@ -554,6 +633,10 @@ function TodayViewReady({
           />
         </div>
 
+        <div className="area-reminder" id="reminder-prompt-wrapper">
+          <ReminderPromptCard />
+        </div>
+
         {hasDueTasks ? (
           <div className="area-due" id="due-tasks-wrapper">
             <DueTasksCard
@@ -563,6 +646,7 @@ function TodayViewReady({
               pinnedTaskIds={pinnedTaskIds}
               onToggleDone={handleToggleTaskDone}
               onPlanTask={handlePlanTask}
+              onDueTomorrow={handleTaskDueTomorrow}
             />
           </div>
         ) : null}
@@ -677,6 +761,7 @@ function TodayViewContent() {
   const { today } = useAppData();
 
   const requestedDate = searchParams.get('date');
+  const checkinParam = searchParams.get('checkin');
   const validRequestedDate =
     requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
       ? requestedDate
@@ -708,6 +793,7 @@ function TodayViewContent() {
     <TodayViewReady
       viewDate={viewDate}
       today={today}
+      checkinParam={checkinParam}
       onSetViewDate={setSelectedDate}
     />
   );
