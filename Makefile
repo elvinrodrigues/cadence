@@ -1,4 +1,4 @@
-.PHONY: run test db-up db-down build clean hash backup web-dev web-build
+.PHONY: run test db-up db-down build clean hash backup web-dev web-build deploy
 
 run:
 	@if [ ! -d "frontend/out" ]; then echo "Hint: frontend/out does not exist. Run 'make web-build' or build the frontend to serve static assets."; fi
@@ -30,3 +30,6 @@ web-dev:
 
 web-build:
 	cd frontend && npm ci && npm run build
+
+deploy:
+	./scripts/deploy-vps.sh

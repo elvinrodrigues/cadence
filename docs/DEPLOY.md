@@ -24,7 +24,43 @@ Run Cadence locally with Docker Compose:
 
 ---
 
-## 2. Render + Neon (free)
+## 2. Your own VPS (current production setup)
+
+Production runs on a VPS that already has Caddy and Docker, at `https://cadence.elvinrodrigues.dev`.
+No Docker Compose and no registry: the image is built on your machine and copied over SSH.
+
+**Layout on the VPS (`~/cadence`, mode 700):**
+- `db.env` — `POSTGRES_PASSWORD=...` (random, generated on the VPS)
+- `app.env` — `APP_ENV=production`, `PORT=8080`, `DATABASE_URL=postgres://cadence:<pw>@cadence-db:5432/cadence?sslmode=disable`, `AUTH_PASSWORD_HASH=<hash>` (no quotes in env files), `TRUSTED_PROXY=true`, `TRUSTED_PROXY_HOPS=1`
+- `run.sh`, `backup.sh` — copied from `deploy/vps/` on every deploy
+- `backups/` — nightly dumps, newest 14 kept
+
+**Containers:** `cadence-db` (postgres:16-alpine, 256 MB limit, not published) and `cadence-app` (128 MB limit, `127.0.0.1:8080`) on a private `cadence` Docker network, both `--restart unless-stopped`.
+
+**Caddy** (`/etc/caddy/Caddyfile`) has a site block that terminates HTTPS:
+```caddy
+cadence.elvinrodrigues.dev {
+    encode zstd gzip
+    request_body {
+        max_size 1MB
+    }
+    reverse_proxy 127.0.0.1:8080
+}
+```
+The DNS record should be **DNS only** (grey cloud in Cloudflare) so the login rate limit sees real client IPs.
+
+**Deploy an update:**
+```bash
+make deploy
+```
+This builds the image, copies it to the `vps` SSH host, restarts the app container and waits for `/healthz`. The previous image is kept for rollback (`sudo ~/cadence/run.sh <previous-tag>` on the VPS; `sudo docker images cadence-app` lists tags).
+
+**Backups:** cron runs `sudo ~/cadence/backup.sh` at 03:15 UTC. Restore with
+`gunzip -c backups/<file>.sql.gz | sudo docker exec -i cadence-db psql -U cadence -d cadence`.
+
+---
+
+## 3. Render + Neon (free)
 
 Deploy Cadence completely free using Neon for PostgreSQL and Render for application hosting.
 
@@ -59,7 +95,7 @@ Rate limiting relies on accurate client IP detection to block brute-force attack
 
 ---
 
-## 3. VPS (Google Cloud e2-micro / any VM)
+## 4. Any other VM with Docker Compose
 
 Deploy Cadence on a low-cost or free-tier Linux VM (e.g. GCP e2-micro, AWS t4g.small, Hetzner, or DigitalOcean):
 
@@ -100,7 +136,7 @@ TRUSTED_PROXY_HOPS=1
 
 ---
 
-## 4. Backups
+## 5. Backups
 
 Database backups can be taken using the backup script:
 
@@ -123,7 +159,7 @@ To run automated daily backups at 03:00 AM, add a cron job:
 
 ---
 
-## 5. Install on your phone
+## 6. Install on your phone
 
 Cadence is a web app that installs like a native one (icon on the home screen, full screen, opens offline).
 
