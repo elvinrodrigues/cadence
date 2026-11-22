@@ -119,3 +119,13 @@ export function getMondayOfWeek(dateStr: string): string {
   date.setUTCDate(date.getUTCDate() + diff);
   return date.toISOString().slice(0, 10);
 }
+
+// Returns the Asia/Kolkata calendar date (YYYY-MM-DD) of an ISO timestamp.
+export function dateInKolkata(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(iso));
+}

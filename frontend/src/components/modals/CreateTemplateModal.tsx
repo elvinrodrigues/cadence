@@ -25,9 +25,10 @@ export function CreateTemplateModal({
 }: CreateTemplateModalProps) {
   const { showToast } = useToast();
   const [title, setTitle] = useState('');
-  const [categoryId, setCategoryId] = useState<number | null>(
-    categories.length > 0 ? categories[0].id : null
-  );
+  const [categoryId, setCategoryId] = useState<number | null>(() => {
+    const active = categories.filter((c) => !c.archived);
+    return active.length > 0 ? active[0].id : null;
+  });
   const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:30');

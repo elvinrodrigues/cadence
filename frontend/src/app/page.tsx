@@ -7,13 +7,20 @@ import {
   CloseDayPayload,
   CreateBlockPayload,
   DailyReview,
+  FreeGap,
   Habit,
   LogSleepPayload,
   SleepSummary,
 } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
-import { addDays, getCurrentISTClock } from '@/lib/timezone';
-import { minutesToHHMM, slotInGap } from '@/lib/today-layout';
+import { addDays, dateInKolkata, getCurrentISTClock } from '@/lib/timezone';
+import {
+  logPrefill,
+  minutesIntoDay,
+  minutesToHHMM,
+  nowMinutesIntoDay,
+  slotInGap,
+} from '@/lib/today-layout';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
@@ -26,11 +33,13 @@ import { TimelineGrid } from '@/components/today/TimelineGrid';
 import { DebtCard } from '@/components/today/DebtCard';
 import { DayCloseCard } from '@/components/today/DayCloseCard';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
+import { LogTimeModal } from '@/components/modals/LogTimeModal';
 import { SleepLogModal } from '@/components/modals/SleepLogModal';
 import { ManageHabitsModal } from '@/components/modals/ManageHabitsModal';
 import { CloseDayModal } from '@/components/modals/CloseDayModal';
 import { SkipReasonModal } from '@/components/modals/SkipReasonModal';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
+import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
 
 interface TodayViewReadyProps {
   viewDate: string;
@@ -143,6 +152,32 @@ function TodayViewReady({
     });
   }, []);
 
+  const promptLogTime = useCallback(
+    (defaults?: {
+      date?: string;
+      start?: string;
+      end?: string;
+      categoryId?: number | null;
+      title?: string;
+    }) => {
+      openModal(
+        <LogTimeModal
+          defaultDate={defaults?.date || viewDate}
+          defaultStart={defaults?.start}
+          defaultEnd={defaults?.end}
+          defaultCategoryId={defaults?.categoryId}
+          defaultTitle={defaults?.title}
+          onClose={closeModal}
+          onSuccess={async () => {
+            await refreshDebt();
+            await loadDayData();
+          }}
+        />
+      );
+    },
+    [viewDate, openModal, closeModal, refreshDebt, loadDayData]
+  );
+
   // Keyboard navigation shortcuts
   useEffect(() => {
     const onKeydown = (e: KeyboardEvent) => {
@@ -163,12 +198,28 @@ function TodayViewReady({
         goToDay(addDays(viewDate, 1));
       } else if (e.key === 't' || e.key === 'T') {
         goToDay(today);
+      } else if ((e.key === 'l' || e.key === 'L') && viewDate <= today) {
+        e.preventDefault();
+        promptLogTime();
       }
     };
 
     document.addEventListener('keydown', onKeydown);
     return () => document.removeEventListener('keydown', onKeydown);
-  }, [viewDate, today, goToDay]);
+  }, [viewDate, today, goToDay, promptLogTime]);
+
+  const handleLogUntrackedGap = useCallback(
+    (gap: FreeGap, prefill?: { start: number; end: number }) => {
+      const nowMin = nowMinutesIntoDay(viewDate, now);
+      const computed = prefill || logPrefill(gap.start, gap.end, nowMin);
+      promptLogTime({
+        date: viewDate,
+        start: minutesToHHMM(computed.start),
+        end: minutesToHHMM(computed.end),
+      });
+    },
+    [viewDate, now, promptLogTime]
+  );
 
   // Modal launchers
   const promptCreateBlock = useCallback(
@@ -210,8 +261,8 @@ function TodayViewReady({
     openModal(
       <SleepLogModal
         defaultDate={viewDate}
-        targetBedtime={settings.target_bedtime || '23:00'}
-        targetWake={settings.target_wake || '07:00'}
+        targetBedtime={settings.target_bedtime || '23:30'}
+        targetWake={settings.target_wake || '06:30'}
         existingLog={sleepSummary?.today_log || null}
         onClose={closeModal}
         onSave={async (logData: LogSleepPayload) => {
@@ -327,6 +378,27 @@ function TodayViewReady({
                   await api.updateStatus(block.id, 'skipped', reason);
                   showToast('Block resolved', 'success');
                   await reopen();
+                  if (Date.parse(block.start_at) < Date.now()) {
+                    openModal(
+                      <WhatDidYouDoModal
+                        block={block}
+                        onClose={closeModal}
+                        onLogIt={() => {
+                          const bDate = dateInKolkata(block.start_at);
+                          const sMin = minutesIntoDay(bDate, block.start_at);
+                          const eMin = minutesIntoDay(bDate, block.end_at);
+                          const nMin = nowMinutesIntoDay(bDate, Date.now());
+                          const prefill = logPrefill(sMin, eMin, nMin);
+                          promptLogTime({
+                            date: bDate,
+                            start: minutesToHHMM(prefill.start),
+                            end: minutesToHHMM(prefill.end),
+                            categoryId: block.category_id,
+                          });
+                        }}
+                      />
+                    );
+                  }
                 }}
               />
             );
@@ -359,6 +431,7 @@ function TodayViewReady({
     showToast,
     refreshDebt,
     loadDayData,
+    promptLogTime,
   ]);
 
   return (
@@ -369,6 +442,7 @@ function TodayViewReady({
         clock={getCurrentISTClock()}
         onGoToDay={goToDay}
         onPlanBlock={() => promptCreateBlock()}
+        onLogTime={() => promptLogTime()}
       />
 
       <div className="today-grid">
@@ -402,6 +476,7 @@ function TodayViewReady({
             {isDesktop ? (
               <TimelineGrid
                 viewDate={viewDate}
+                currentDate={today}
                 now={now}
                 blocks={blocks}
                 settings={settings}
@@ -415,6 +490,7 @@ function TodayViewReady({
                     minutesToHHMM(slot.end)
                   );
                 }}
+                onLogTimeInGap={handleLogUntrackedGap}
               />
             ) : (
               <TimelineList
@@ -434,6 +510,7 @@ function TodayViewReady({
                     minutesToHHMM(slot.end)
                   );
                 }}
+                onLogTimeInGap={handleLogUntrackedGap}
               />
             )}
           </div>
@@ -463,6 +540,27 @@ function TodayViewReady({
                               showToast(`Resolved: ${block.title}`, 'success');
                               await refreshDebt();
                               await loadDayData();
+                              if (Date.parse(block.start_at) < Date.now()) {
+                                openModal(
+                                  <WhatDidYouDoModal
+                                    block={block}
+                                    onClose={closeModal}
+                                    onLogIt={() => {
+                                      const bDate = dateInKolkata(block.start_at);
+                                      const sMin = minutesIntoDay(bDate, block.start_at);
+                                      const eMin = minutesIntoDay(bDate, block.end_at);
+                                      const nMin = nowMinutesIntoDay(bDate, Date.now());
+                                      const prefill = logPrefill(sMin, eMin, nMin);
+                                      promptLogTime({
+                                        date: bDate,
+                                        start: minutesToHHMM(prefill.start),
+                                        end: minutesToHHMM(prefill.end),
+                                        categoryId: block.category_id,
+                                      });
+                                    }}
+                                  />
+                                );
+                              }
                             } catch (err) {
                               const message =
                                 err instanceof Error

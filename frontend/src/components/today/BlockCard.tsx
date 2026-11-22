@@ -35,8 +35,19 @@ export function BlockCard({
   const mins = blockMinutes(block);
   const color = block.category_color || '#3a63d8';
 
+  const isLogged = st === 'logged';
+  const displayTitle = block.category_private
+    ? block.category_name || 'Private'
+    : block.title;
+
   let badge: React.ReactNode = null;
-  if (st === 'current') {
+  if (isLogged) {
+    badge = (
+      <span className="bcard-badge">
+        <Icon name="clock" size={14} /> Logged
+      </span>
+    );
+  } else if (st === 'current') {
     const left = Math.max(
       0,
       Math.round((Date.parse(block.end_at) - now) / 60000)
@@ -72,7 +83,7 @@ export function BlockCard({
   }
 
   const movedBadge =
-    block.move_count > 0 ? (
+    !isLogged && block.move_count > 0 ? (
       <span
         className={`bcard-badge ${block.move_count >= 2 ? 'is-maxed' : ''}`}
       >
@@ -96,7 +107,7 @@ export function BlockCard({
     );
   }
 
-  const resolved = st === 'done' || st === 'partial' || st === 'skipped';
+  const resolved = st === 'done' || st === 'partial' || st === 'skipped' || isLogged;
 
   const handleCardClick = () => {
     onToggleOpen();
@@ -107,14 +118,19 @@ export function BlockCard({
     onAction(block, action);
   };
 
+  const cardStyle: React.CSSProperties = {
+    ...style,
+    ['--cat' as string]: color,
+  };
+
   return (
     <div
       className={`bcard is-${st} ${extraClass} ${isOpen ? 'is-open' : ''}`}
-      style={style}
+      style={cardStyle}
       onClick={handleCardClick}
     >
       <div className="bcard-top">
-        <div className="bcard-title">{block.title}</div>
+        <div className="bcard-title">{displayTitle}</div>
         {badge}
       </div>
       <div className="bcard-meta">
@@ -127,58 +143,94 @@ export function BlockCard({
         {movedBadge}
       </div>
       {progress}
-      {block.note ? <div className="bcard-note">{block.note}</div> : null}
+      {block.note && !block.category_private ? (
+        <div className="bcard-note">{block.note}</div>
+      ) : null}
       {(block.warnings || []).map((w, i) => (
         <div key={i} className="bcard-warn">
           {w}
         </div>
       ))}
       <div className="bcard-actions">
-        <button
-          type="button"
-          className={`action-btn btn-sm ${block.status === 'done' ? 'active' : ''}`}
-          data-action="done"
-          onClick={(e) => handleActionClick(e, 'done')}
-        >
-          <Icon name="check" size={14} /> Done
-        </button>
-        <button
-          type="button"
-          className={`action-btn btn-sm ${block.status === 'partial' ? 'active' : ''}`}
-          data-action="partial"
-          onClick={(e) => handleActionClick(e, 'partial')}
-        >
-          Partial
-        </button>
-        <button
-          type="button"
-          className={`action-btn btn-sm ${block.status === 'skipped' ? 'active' : ''}`}
-          data-action="skip"
-          onClick={(e) => handleActionClick(e, 'skip')}
-        >
-          Skip
-        </button>
-        {!resolved ? (
-          <button
-            type="button"
-            className="action-btn btn-sm"
-            data-action="move"
-            onClick={(e) => handleActionClick(e, 'move')}
-          >
-            Move <Icon name="arrowRight" size={14} />
-          </button>
-        ) : null}
-        <span className="spacer" />
-        <button
-          type="button"
-          className="btn-icon"
-          data-action="delete"
-          title="Delete block"
-          aria-label="Delete block"
-          onClick={(e) => handleActionClick(e, 'delete')}
-        >
-          <Icon name="trash" size={16} />
-        </button>
+        {isLogged ? (
+          <>
+            <button
+              type="button"
+              className="action-btn btn-sm"
+              data-action="edit"
+              onClick={(e) => handleActionClick(e, 'edit')}
+            >
+              <Icon name="edit" size={14} /> Edit
+            </button>
+            <span className="spacer" />
+            <button
+              type="button"
+              className="btn-icon"
+              data-action="delete"
+              title="Delete block"
+              aria-label="Delete block"
+              onClick={(e) => handleActionClick(e, 'delete')}
+            >
+              <Icon name="trash" size={16} />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={`action-btn btn-sm ${block.status === 'done' ? 'active' : ''}`}
+              data-action="done"
+              onClick={(e) => handleActionClick(e, 'done')}
+            >
+              <Icon name="check" size={14} /> Done
+            </button>
+            <button
+              type="button"
+              className={`action-btn btn-sm ${block.status === 'partial' ? 'active' : ''}`}
+              data-action="partial"
+              onClick={(e) => handleActionClick(e, 'partial')}
+            >
+              Partial
+            </button>
+            <button
+              type="button"
+              className={`action-btn btn-sm ${block.status === 'skipped' ? 'active' : ''}`}
+              data-action="skip"
+              onClick={(e) => handleActionClick(e, 'skip')}
+            >
+              Skip
+            </button>
+            {!resolved ? (
+              <button
+                type="button"
+                className="action-btn btn-sm"
+                data-action="move"
+                onClick={(e) => handleActionClick(e, 'move')}
+              >
+                Move <Icon name="arrowRight" size={14} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="action-btn btn-sm"
+              data-action="edit"
+              onClick={(e) => handleActionClick(e, 'edit')}
+            >
+              <Icon name="edit" size={14} /> Edit
+            </button>
+            <span className="spacer" />
+            <button
+              type="button"
+              className="btn-icon"
+              data-action="delete"
+              title="Delete block"
+              aria-label="Delete block"
+              onClick={(e) => handleActionClick(e, 'delete')}
+            >
+              <Icon name="trash" size={16} />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

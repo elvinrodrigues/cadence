@@ -3,11 +3,21 @@
 import React, { useCallback } from 'react';
 import { Block } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
+import { dateInKolkata } from '@/lib/timezone';
+import {
+  logPrefill,
+  minutesIntoDay,
+  minutesToHHMM,
+  nowMinutesIntoDay,
+} from '@/lib/today-layout';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { SkipReasonModal } from '@/components/modals/SkipReasonModal';
 import { MoveModal } from '@/components/modals/MoveModal';
+import { EditBlockModal } from '@/components/modals/EditBlockModal';
+import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
+import { LogTimeModal } from '@/components/modals/LogTimeModal';
 
 interface UseBlockActionsOptions {
   onRefreshScreen?: () => Promise<void> | void;
@@ -28,11 +38,39 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
         }
       };
 
+      const promptFollowUpIfPast = (b: Block) => {
+        if (Date.parse(b.start_at) < Date.now()) {
+          openModal(
+            <WhatDidYouDoModal
+              block={b}
+              onClose={closeModal}
+              onLogIt={() => {
+                const bDate = dateInKolkata(b.start_at);
+                const startMin = minutesIntoDay(bDate, b.start_at);
+                const endMin = minutesIntoDay(bDate, b.end_at);
+                const nowMin = nowMinutesIntoDay(bDate, Date.now());
+                const prefill = logPrefill(startMin, endMin, nowMin);
+                openModal(
+                  <LogTimeModal
+                    defaultDate={bDate}
+                    defaultStart={minutesToHHMM(prefill.start)}
+                    defaultEnd={minutesToHHMM(prefill.end)}
+                    defaultCategoryId={b.category_id}
+                    onClose={closeModal}
+                    onSuccess={refreshAll}
+                  />
+                );
+              }}
+            />
+          );
+        }
+      };
+
       try {
         switch (action) {
           case 'done':
             await api.updateStatus(block.id, 'done');
-            showToast('Marked as done!', 'success');
+            showToast('Marked as done', 'success');
             await refreshAll();
             break;
 
@@ -52,6 +90,7 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
                     await api.updateStatus(block.id, 'skipped', reason);
                     showToast('Marked as skipped', 'info');
                     await refreshAll();
+                    promptFollowUpIfPast(block);
                   } catch (err) {
                     const message =
                       err instanceof Error ? err.message : 'Failed to skip block';
@@ -91,6 +130,7 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
                             'info'
                           );
                           await refreshAll();
+                          promptFollowUpIfPast(block);
                         } catch (err) {
                           const message =
                             err instanceof Error
@@ -102,6 +142,16 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
                     />
                   );
                 }}
+              />
+            );
+            return;
+
+          case 'edit':
+            openModal(
+              <EditBlockModal
+                block={block}
+                onClose={closeModal}
+                onSaved={refreshAll}
               />
             );
             return;
@@ -124,6 +174,7 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
                           await api.updateStatus(block.id, 'skipped', reason);
                           showToast('Block marked as skipped', 'info');
                           await refreshAll();
+                          promptFollowUpIfPast(block);
                         } catch (err) {
                           const message =
                             err instanceof Error

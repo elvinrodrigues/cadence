@@ -24,9 +24,15 @@ export function WeekBlock({
   onAction,
 }: WeekBlockProps) {
   const st = blockState(block, now);
+  const isLogged = st === 'logged';
+  const displayTitle = block.category_private
+    ? block.category_name || 'Private'
+    : block.title;
 
   let statusIcon: React.ReactNode = null;
-  if (st === 'done') {
+  if (isLogged) {
+    statusIcon = <Icon name="clock" size={14} />;
+  } else if (st === 'done') {
     statusIcon = <Icon name="circleCheck" size={14} />;
   } else if (st === 'partial') {
     statusIcon = <Icon name="circleHalf" size={14} />;
@@ -38,7 +44,7 @@ export function WeekBlock({
     statusIcon = <span className="wblock-live" aria-label="In progress" />;
   }
 
-  const resolved = st === 'done' || st === 'partial' || st === 'skipped';
+  const resolved = st === 'done' || st === 'partial' || st === 'skipped' || isLogged;
 
   const handleActionClick = (e: React.MouseEvent, action: string) => {
     e.stopPropagation();
@@ -59,8 +65,8 @@ export function WeekBlock({
         </span>
         <span className="wblock-status">{statusIcon}</span>
       </div>
-      <div className="wblock-title">{block.title}</div>
-      {block.move_count > 0 ? (
+      <div className="wblock-title">{displayTitle}</div>
+      {!isLogged && block.move_count > 0 ? (
         <div
           className={`wblock-meta ${
             block.move_count >= 2 ? 'is-maxed' : ''
@@ -70,50 +76,81 @@ export function WeekBlock({
         </div>
       ) : null}
       <div className="wblock-actions">
-        {!resolved ? (
+        {isLogged ? (
           <>
             <button
               type="button"
               className="action-btn btn-sm"
-              data-action="done"
-              onClick={(e) => handleActionClick(e, 'done')}
+              data-action="edit"
+              onClick={(e) => handleActionClick(e, 'edit')}
             >
-              <Icon name="check" size={12} /> Done
+              <Icon name="edit" size={12} /> Edit
             </button>
             <button
               type="button"
-              className="action-btn btn-sm"
-              data-action="skip"
-              onClick={(e) => handleActionClick(e, 'skip')}
+              className="action-btn btn-sm is-danger"
+              data-action="delete"
+              onClick={(e) => handleActionClick(e, 'delete')}
             >
-              Skip
-            </button>
-            <button
-              type="button"
-              className="action-btn btn-sm"
-              data-action="move"
-              onClick={(e) => handleActionClick(e, 'move')}
-            >
-              Move
+              <Icon name="trash" size={12} /> Delete
             </button>
           </>
         ) : (
           <>
+            {!resolved ? (
+              <>
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  data-action="done"
+                  onClick={(e) => handleActionClick(e, 'done')}
+                >
+                  <Icon name="check" size={12} /> Done
+                </button>
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  data-action="skip"
+                  onClick={(e) => handleActionClick(e, 'skip')}
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  data-action="move"
+                  onClick={(e) => handleActionClick(e, 'move')}
+                >
+                  Move
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  data-action="partial"
+                  onClick={(e) => handleActionClick(e, 'partial')}
+                >
+                  Partial
+                </button>
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  data-action="done"
+                  onClick={(e) => handleActionClick(e, 'done')}
+                >
+                  Done
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="action-btn btn-sm"
-              data-action="partial"
-              onClick={(e) => handleActionClick(e, 'partial')}
+              data-action="edit"
+              onClick={(e) => handleActionClick(e, 'edit')}
             >
-              Partial
-            </button>
-            <button
-              type="button"
-              className="action-btn btn-sm"
-              data-action="done"
-              onClick={(e) => handleActionClick(e, 'done')}
-            >
-              Done
+              <Icon name="edit" size={12} /> Edit
             </button>
           </>
         )}

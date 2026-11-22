@@ -6,17 +6,21 @@ import {
   assignLanes,
   awakeWindow,
   ceilTo,
+  elapsedAwakeWindow,
   formatSpan,
   freeGaps,
+  logPrefill,
   minutesIntoDay,
   minutesToHHMM,
   nowMinutesIntoDay,
   slotInGap,
+  untrackedGaps,
 } from '@/lib/today-layout';
 import { BlockCard } from './BlockCard';
 
 interface TimelineGridProps {
   viewDate: string;
+  currentDate: string;
   now: number;
   blocks: Block[];
   settings: Settings;
@@ -24,6 +28,7 @@ interface TimelineGridProps {
   onToggleBlockOpen: (id: number) => void;
   onBlockAction: (block: Block, action: string) => void;
   onPlanInGap: (gap: FreeGap, atMin?: number) => void;
+  onLogTimeInGap: (gap: FreeGap, prefill?: { start: number; end: number }) => void;
 }
 
 function nextPlannedId(blocks: Block[], now: number): number | null {
@@ -41,6 +46,7 @@ function freeSlotLabel(gap: FreeGap): string {
 
 export function TimelineGrid({
   viewDate,
+  currentDate,
   now,
   blocks,
   settings,
@@ -48,6 +54,7 @@ export function TimelineGrid({
   onToggleBlockOpen,
   onBlockAction,
   onPlanInGap,
+  onLogTimeInGap,
 }: TimelineGridProps) {
   const laneRef = useRef<HTMLDivElement | null>(null);
   const [ghostSlot, setGhostSlot] = useState<{
@@ -70,7 +77,7 @@ export function TimelineGrid({
     startMin = Math.min(startMin, minutesIntoDay(viewDate, b.start_at));
     endMin = Math.max(endMin, minutesIntoDay(viewDate, b.end_at));
   }
-  if (nowMin >= 0 && nowMin <= 1440) {
+  if (viewDate === currentDate && nowMin >= 0 && nowMin <= 1440) {
     startMin = Math.min(startMin, nowMin);
     endMin = Math.max(endMin, nowMin);
   }
@@ -86,8 +93,23 @@ export function TimelineGrid({
     return startHour * 60 + ((clientY - rect.top) / hourH) * 60;
   };
 
-  const fromGap = Math.max(wake, ceilTo(nowMin, 15));
-  const gaps = fromGap < bed ? freeGaps(viewDate, sortedBlocks, fromGap, bed, 45) : [];
+  // Untracked gaps in elapsed window (minGap 15)
+  const elapsed = elapsedAwakeWindow(viewDate, currentDate, nowMin, settings);
+  const untracked =
+    elapsed && elapsed.end > elapsed.start
+      ? untrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
+      : [];
+
+  // Future free slots
+  let futureGaps: FreeGap[] = [];
+  if (viewDate === currentDate) {
+    const fromGap = Math.max(wake, ceilTo(nowMin, 15));
+    if (fromGap < bed) {
+      futureGaps = freeGaps(viewDate, sortedBlocks, fromGap, bed, 45);
+    }
+  } else if (viewDate > currentDate) {
+    futureGaps = freeGaps(viewDate, sortedBlocks, wake, bed, 45);
+  }
 
   const lanes = assignLanes(viewDate, sortedBlocks);
   const nextId = nextPlannedId(sortedBlocks, now);
@@ -106,7 +128,29 @@ export function TimelineGrid({
       ))}
 
       <div ref={laneRef} className="tg-lane">
-        {gaps.map((gap) => {
+        {untracked.map((gap) => {
+          const top = y(gap.start) + 2;
+          const height = Math.max(20, y(gap.end) - y(gap.start) - 4);
+          const label = `Untracked · ${formatSpan(gap.end - gap.start)} · log what you did`;
+
+          return (
+            <button
+              key={`untracked-${gap.start}`}
+              type="button"
+              className="tg-untracked"
+              style={{ top: `${top}px`, height: `${height}px` }}
+              aria-label={label}
+              onClick={() => {
+                const prefill = logPrefill(gap.start, gap.end, nowMin);
+                onLogTimeInGap(gap, prefill);
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
+
+        {futureGaps.map((gap) => {
           const top = y(gap.start) + 2;
           const height = y(gap.end) - y(gap.start) - 4;
           const isHovering = hoveringGapStart === gap.start;
@@ -114,7 +158,7 @@ export function TimelineGrid({
 
           return (
             <button
-              key={gap.start}
+              key={`free-${gap.start}`}
               type="button"
               className={`tg-free ${isHovering ? 'is-hovering' : ''}`}
               style={{ top: `${top}px`, height: `${height}px` }}
@@ -202,7 +246,7 @@ export function TimelineGrid({
         })}
       </div>
 
-      {nowMin >= startHour * 60 && nowMin <= endHour * 60 ? (
+      {viewDate === currentDate && nowMin >= startHour * 60 && nowMin <= endHour * 60 ? (
         <div
           className="tg-now"
           style={{ top: `${y(nowMin) - 1}px` }}

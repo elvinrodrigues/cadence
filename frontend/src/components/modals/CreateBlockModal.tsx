@@ -29,9 +29,10 @@ export function CreateBlockModal({
   onSubmit,
 }: CreateBlockModalProps) {
   const [title, setTitle] = useState('');
-  const [categoryId, setCategoryId] = useState<number | null>(
-    categories.length > 0 ? categories[0].id : null
-  );
+  const [categoryId, setCategoryId] = useState<number | null>(() => {
+    const active = categories.filter((c) => !c.archived);
+    return active.length > 0 ? active[0].id : null;
+  });
   const [start, setStart] = useState(defaultStart);
   const [end, setEnd] = useState(defaultEnd);
   const [note, setNote] = useState('');

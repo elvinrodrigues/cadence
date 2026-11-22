@@ -5,11 +5,14 @@ import { Block, FreeGap, Settings } from '@/lib/types';
 import {
   awakeWindow,
   ceilTo,
+  elapsedAwakeWindow,
   formatSpan,
   freeGaps,
+  logPrefill,
   minutesIntoDay,
   minutesToHHMM,
   nowMinutesIntoDay,
+  untrackedGaps,
 } from '@/lib/today-layout';
 import { formatTimeKolkata } from '@/lib/timezone';
 import { Icon } from '@/components/Icon';
@@ -26,6 +29,7 @@ interface TimelineListProps {
   onBlockAction: (block: Block, action: string) => void;
   onPlanBlock: () => void;
   onPlanInGap: (gap: FreeGap, atMin?: number) => void;
+  onLogTimeInGap: (gap: FreeGap, prefill?: { start: number; end: number }) => void;
 }
 
 function nextPlannedId(blocks: Block[], now: number): number | null {
@@ -33,17 +37,6 @@ function nextPlannedId(blocks: Block[], now: number): number | null {
     (b) => b.status === 'planned' && Date.parse(b.start_at) > now
   );
   return next ? next.id : null;
-}
-
-function upcomingGaps(
-  dateStr: string,
-  blocks: Block[],
-  nowMin: number,
-  settings: Settings
-): FreeGap[] {
-  const { wake, bed } = awakeWindow(settings);
-  const from = Math.max(wake, ceilTo(nowMin, 15));
-  return from < bed ? freeGaps(dateStr, blocks, from, bed, 45) : [];
 }
 
 export function TimelineList({
@@ -57,13 +50,33 @@ export function TimelineList({
   onBlockAction,
   onPlanBlock,
   onPlanInGap,
+  onLogTimeInGap,
 }: TimelineListProps) {
   const sortedBlocks = [...blocks].sort(
     (a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)
   );
   const nowMin = nowMinutesIntoDay(viewDate, now);
+  const { wake, bed } = awakeWindow(settings);
 
-  if (sortedBlocks.length === 0) {
+  // Untracked gaps in elapsed window (minGap 15)
+  const elapsed = elapsedAwakeWindow(viewDate, currentDate, nowMin, settings);
+  const untracked =
+    elapsed && elapsed.end > elapsed.start
+      ? untrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
+      : [];
+
+  // Future free slots (minGap 45)
+  let futureSlots: FreeGap[] = [];
+  if (viewDate === currentDate) {
+    const from = Math.max(wake, ceilTo(nowMin, 15));
+    if (from < bed) {
+      futureSlots = freeGaps(viewDate, sortedBlocks, from, bed, 45);
+    }
+  } else if (viewDate > currentDate) {
+    futureSlots = freeGaps(viewDate, sortedBlocks, wake, bed, 45);
+  }
+
+  if (sortedBlocks.length === 0 && untracked.length === 0) {
     const past = viewDate < currentDate;
     return (
       <div className="empty-state">
@@ -94,11 +107,11 @@ export function TimelineList({
   }
 
   const nextId = nextPlannedId(sortedBlocks, now);
-  const gaps = upcomingGaps(viewDate, sortedBlocks, nowMin, settings);
 
   type TimelineItem =
     | { kind: 'block'; at: number; block: Block }
-    | { kind: 'gap'; at: number; gap: FreeGap };
+    | { kind: 'untracked'; at: number; gap: FreeGap }
+    | { kind: 'free'; at: number; gap: FreeGap };
 
   const items: TimelineItem[] = [
     ...sortedBlocks.map(
@@ -109,10 +122,11 @@ export function TimelineList({
           block: b,
         } as const)
     ),
-    ...gaps.map((g) => ({ kind: 'gap', at: g.start, gap: g } as const)),
+    ...untracked.map((g) => ({ kind: 'untracked', at: g.start, gap: g } as const)),
+    ...futureSlots.map((g) => ({ kind: 'free', at: g.start, gap: g } as const)),
   ].sort((a, b) => a.at - b.at || (a.kind === 'block' ? -1 : 1));
 
-  let nowPlaced = nowMin < 0 || nowMin > 1440;
+  let nowPlaced = nowMin < 0 || nowMin > 1440 || viewDate !== currentDate;
 
   return (
     <div className="tl-list">
@@ -145,6 +159,20 @@ export function TimelineList({
                     onToggleOpen={() => onToggleBlockOpen(item.block.id)}
                     onAction={onBlockAction}
                   />
+                </>
+              ) : item.kind === 'untracked' ? (
+                <>
+                  <div className="tl-time">{minutesToHHMM(item.gap.start)}</div>
+                  <button
+                    type="button"
+                    className="tl-untracked"
+                    onClick={() => {
+                      const prefill = logPrefill(item.gap.start, item.gap.end, nowMin);
+                      onLogTimeInGap(item.gap, prefill);
+                    }}
+                  >
+                    Untracked · {formatSpan(item.gap.end - item.gap.start)} · log what you did
+                  </button>
                 </>
               ) : (
                 <>

@@ -2,6 +2,7 @@ import React from 'react';
 import { Icon } from '@/components/Icon';
 import { Category } from '@/lib/types';
 import { TIMEZONE } from '@/lib/timezone';
+import { activeCategories, groupByType } from '@/lib/categories';
 
 export function friendlyDate(dateStr: string): string {
   return new Intl.DateTimeFormat('en-IN', {
@@ -12,14 +13,7 @@ export function friendlyDate(dateStr: string): string {
   }).format(new Date(`${dateStr}T12:00:00+05:30`));
 }
 
-export function dateInKolkata(iso: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(iso));
-}
+export { dateInKolkata } from '@/lib/timezone';
 
 export function minutesBetween(startHHMM: string, endHHMM: string): number {
   if (!startHHMM || !endHHMM) return 0;
@@ -153,32 +147,47 @@ export function CategoryChips({
   selectedId,
   onChange,
 }: CategoryChipsProps) {
+  const active = activeCategories(categories);
+  const groups = groupByType(active).filter((g) => g.categories.length > 0);
+
   return (
-    <div className="category-chips">
-      {categories.map((cat, idx) => {
-        const isChecked =
-          selectedId !== null ? selectedId === cat.id : idx === 0;
-        return (
-          <React.Fragment key={cat.id}>
-            <input
-              type="radio"
-              id={`${prefix}-${cat.id}`}
-              name={`${prefix}-category_id`}
-              value={cat.id}
-              className="chip-radio"
-              checked={isChecked}
-              onChange={() => onChange(cat.id)}
-            />
-            <label htmlFor={`${prefix}-${cat.id}`} className="chip-label">
-              <span
-                className="cat-dot"
-                style={{ backgroundColor: cat.color }}
-              ></span>
-              {cat.name}
-            </label>
-          </React.Fragment>
-        );
-      })}
+    <div className="category-picker">
+      {groups.map((group) => (
+        <div key={group.type} className="cat-picker-group">
+          <div className="cat-group-label">{group.label}</div>
+          <div className="category-chips">
+            {group.categories.map((cat, idx) => {
+              const isChecked =
+                selectedId !== null
+                  ? selectedId === cat.id
+                  : active.length > 0 && active[0].id === cat.id;
+              return (
+                <React.Fragment key={cat.id}>
+                  <input
+                    type="radio"
+                    id={`${prefix}-${cat.id}`}
+                    name={`${prefix}-category_id`}
+                    value={cat.id}
+                    className="chip-radio"
+                    checked={isChecked}
+                    onChange={() => onChange(cat.id)}
+                  />
+                  <label htmlFor={`${prefix}-${cat.id}`} className="chip-label">
+                    <span
+                      className="cat-dot"
+                      style={{ backgroundColor: cat.color }}
+                    />
+                    <span>{cat.name}</span>
+                    {cat.private ? (
+                      <Icon name="lock" size={12} className="cat-lock-icon" />
+                    ) : null}
+                  </label>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

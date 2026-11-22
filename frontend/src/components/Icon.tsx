@@ -70,6 +70,21 @@ const PATHS: Record<string, React.ReactNode> = {
   bolt: <path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z" />,
   chevronRight: <path d="M9 6l6 6-6 6" />,
   chevronLeft: <path d="M15 6l-6 6 6 6" />,
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </>
+  ),
+  edit: (
+    <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <polyline points="12 6 12 12 16 14" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof PATHS;
@@ -78,9 +93,15 @@ interface IconProps {
   name: IconName | string;
   size?: number;
   className?: string;
+  title?: string;
 }
 
-export function Icon({ name, size = 16, className = 'icon' }: IconProps) {
+export function Icon({
+  name,
+  size = 16,
+  className = 'icon',
+  title,
+}: IconProps) {
   const content = PATHS[name] || PATHS.circle;
   return (
     <svg
@@ -93,8 +114,10 @@ export function Icon({ name, size = 16, className = 'icon' }: IconProps) {
       strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
-      aria-hidden="true"
+      aria-hidden={title ? undefined : 'true'}
+      role={title ? 'img' : undefined}
     >
+      {title ? <title>{title}</title> : null}
       {content}
     </svg>
   );

@@ -45,13 +45,14 @@ export function awakeWindow(settings?: Record<string, string> | null): {
   wake: number;
   bed: number;
 } {
-  const wake = hhmmToMinutes(settings?.target_wake, 7 * 60);
-  let bed = hhmmToMinutes(settings?.target_bedtime, 23 * 60);
+  const wake = hhmmToMinutes(settings?.target_wake, 6 * 60 + 30);
+  let bed = hhmmToMinutes(settings?.target_bedtime, 23 * 60 + 30);
   if (bed <= wake) bed += 1440;
   return { wake, bed };
 }
 
 export type BlockState =
+  | 'logged'
   | 'done'
   | 'partial'
   | 'skipped'
@@ -59,17 +60,20 @@ export type BlockState =
   | 'current'
   | 'planned';
 
-// One of: done | partial | skipped | debt | current | planned
+// One of: logged | done | partial | skipped | debt | current | planned
 export function blockState(
-  block: { status: string; start_at: string; end_at: string },
+  block: { status: string; kind?: string; start_at: string; end_at: string },
   nowMs = Date.now()
 ): BlockState {
+  if (block.kind === 'logged') {
+    return 'logged';
+  }
   if (
     block.status === 'done' ||
     block.status === 'partial' ||
     block.status === 'skipped'
   ) {
-    return block.status;
+    return block.status as BlockState;
   }
   const start = Date.parse(block.start_at);
   const end = Date.parse(block.end_at);
@@ -89,13 +93,29 @@ export function blockMinutes(block: {
 }
 
 // Focus summary: partial blocks count half; skipped blocks are excluded from the plan.
+// Focus now counts only blocks whose category_type is "focus" or that have no category:
+// done = done planned focus blocks + half of partial + all logged focus blocks;
+// planned = planned-kind focus blocks that are not skipped.
 export function focusSummary(
-  blocks: Array<{ status: string; start_at: string; end_at: string }>
+  blocks: Array<{
+    status: string;
+    kind?: string;
+    category_type?: string | null;
+    start_at: string;
+    end_at: string;
+  }>
 ): { doneMin: number; plannedMin: number } {
   let doneMin = 0;
   let plannedMin = 0;
   for (const b of blocks) {
+    if (b.category_type && b.category_type !== 'focus') {
+      continue;
+    }
     const mins = blockMinutes(b);
+    if (b.kind === 'logged') {
+      doneMin += mins;
+      continue;
+    }
     if (b.status === 'skipped') continue;
     plannedMin += mins;
     if (b.status === 'done') doneMin += mins;
@@ -104,6 +124,110 @@ export function focusSummary(
   return { doneMin: Math.round(doneMin), plannedMin };
 }
 
+// Minutes in [from, to] covered by blocks whose status is done or partial (this includes every logged block), merging overlaps.
+export function accountedMinutes(
+  dateStr: string,
+  blocks: Array<{ status: string; start_at: string; end_at: string }>,
+  from: number,
+  to: number
+): number {
+  if (to <= from) return 0;
+  const spans = blocks
+    .filter((b) => b.status === 'done' || b.status === 'partial')
+    .map((b) => [
+      Math.max(from, minutesIntoDay(dateStr, b.start_at)),
+      Math.min(to, minutesIntoDay(dateStr, b.end_at)),
+    ])
+    .filter(([s, e]) => e > s)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+  let total = 0;
+  let curStart = -1;
+  let curEnd = -1;
+
+  for (const [s, e] of spans) {
+    if (curStart === -1) {
+      curStart = s;
+      curEnd = e;
+    } else if (s <= curEnd) {
+      curEnd = Math.max(curEnd, e);
+    } else {
+      total += curEnd - curStart;
+      curStart = s;
+      curEnd = e;
+    }
+  }
+
+  if (curStart !== -1) {
+    total += curEnd - curStart;
+  }
+
+  return total;
+}
+
+// Gaps in [from, to] not covered by any block except skipped ones (planned-but-unresolved blocks DO cover their time — they already show as debt). Return {start, end} in minutes.
+export function untrackedGaps(
+  dateStr: string,
+  blocks: Array<{ status: string; start_at: string; end_at: string }>,
+  from: number,
+  to: number,
+  minGap = 15
+): FreeGap[] {
+  if (to <= from) return [];
+
+  const spans = blocks
+    .filter((b) => b.status !== 'skipped')
+    .map((b) => [
+      Math.max(from, minutesIntoDay(dateStr, b.start_at)),
+      Math.min(to, minutesIntoDay(dateStr, b.end_at)),
+    ])
+    .filter(([s, e]) => e > s)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+  const merged: Array<[number, number]> = [];
+  for (const [s, e] of spans) {
+    if (merged.length === 0) {
+      merged.push([s, e]);
+    } else {
+      const last = merged[merged.length - 1];
+      if (s <= last[1]) {
+        last[1] = Math.max(last[1], e);
+      } else {
+        merged.push([s, e]);
+      }
+    }
+  }
+
+  const gaps: FreeGap[] = [];
+  let cursor = from;
+  for (const [s, e] of merged) {
+    if (s > cursor && s - cursor >= minGap) {
+      gaps.push({ start: cursor, end: s });
+    }
+    cursor = Math.max(cursor, e);
+    if (cursor >= to) break;
+  }
+  if (to - cursor >= minGap) {
+    gaps.push({ start: cursor, end: to });
+  }
+
+  return gaps;
+}
+
+// For a past day the whole awake window; for today [wake, min(nowMin, bed)]; for a future day null.
+export function elapsedAwakeWindow(
+  dateStr: string,
+  today: string,
+  nowMin: number,
+  settings?: Record<string, string> | null
+): { start: number; end: number } | null {
+  if (dateStr > today) return null;
+  const { wake, bed } = awakeWindow(settings);
+  if (dateStr < today) {
+    return { start: wake, end: bed };
+  }
+  return { start: wake, end: Math.min(nowMin, bed) };
+}
 
 // Free gaps (>= minGap minutes) inside [from, to], skipping time covered by blocks.
 export function freeGaps(
@@ -187,6 +311,29 @@ export function assignLanes(
   }
   if (cluster.length) flush();
   return result;
+}
+
+// Prefill start and end (in minutes) for logging an untracked gap or past block.
+// Start rounds UP to 5 minutes (never overlaps the block before the gap).
+// End rounds DOWN to 5 minutes and is never later than now rounded down.
+// If that leaves less than 5 minutes, raw (unrounded) start/end are used.
+export function logPrefill(
+  gapStartMin: number,
+  gapEndMin: number,
+  nowMin: number
+): { start: number; end: number } {
+  const roundedStart = Math.ceil(gapStartMin / 5) * 5;
+  const roundedEnd = Math.min(
+    Math.floor(gapEndMin / 5) * 5,
+    Math.floor(nowMin / 5) * 5
+  );
+  if (roundedEnd - roundedStart < 5) {
+    return {
+      start: Math.round(gapStartMin),
+      end: Math.round(Math.min(gapEndMin, nowMin)),
+    };
+  }
+  return { start: roundedStart, end: roundedEnd };
 }
 
 // A 1-hour slot inside `gap`, starting at `atMin` snapped to 15 minutes (or the gap start).

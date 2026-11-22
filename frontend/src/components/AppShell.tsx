@@ -15,6 +15,8 @@ import {
 import { ModalProvider, useModal } from '@/components/providers/ModalProvider';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
 import { SkipReasonModal } from '@/components/modals/SkipReasonModal';
+import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
+import { LogTimeModal } from '@/components/modals/LogTimeModal';
 
 type AuthState = 'checking' | 'authed' | 'guest';
 
@@ -58,6 +60,24 @@ function AppShellInner({
                     await api.updateStatus(block.id, 'skipped', reason);
                     showToast(`Resolved: ${block.title}`, 'success');
                     await refreshDebt();
+                    if (Date.parse(block.start_at) < Date.now()) {
+                      openModal(
+                        <WhatDidYouDoModal
+                          block={block}
+                          onClose={closeModal}
+                          onLogIt={() => {
+                            openModal(
+                              <LogTimeModal
+                                defaultDate={block.start_at.slice(0, 10)}
+                                defaultCategoryId={block.category_id}
+                                onClose={closeModal}
+                                onSuccess={refreshDebt}
+                              />
+                            );
+                          }}
+                        />
+                      );
+                    }
                   } catch (err) {
                     const message =
                       err instanceof Error
@@ -173,6 +193,15 @@ function AppShellInner({
             <span className="header-clock" id="header-clock">
               {clock || '--:--'}
             </span>
+            <Link
+              href="/settings"
+              className={`btn-icon ${pathname === '/settings' ? 'active' : ''}`}
+              style={{ display: authState === 'authed' ? 'inline-flex' : 'none' }}
+              title="Settings"
+              aria-label="Settings"
+            >
+              <Icon name="settings" />
+            </Link>
             <button
               id="logout-btn"
               className="btn-icon"

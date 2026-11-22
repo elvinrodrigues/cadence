@@ -2,22 +2,13 @@
 
 import React from 'react';
 import { Block } from '@/lib/types';
-import { TIMEZONE } from '@/lib/timezone';
+import { TIMEZONE, dateInKolkata } from '@/lib/timezone';
 import { Icon } from '@/components/Icon';
 
 interface DebtCardProps {
   viewDate: string;
   debtBlocks: Block[];
   onResolveEarlier: () => void;
-}
-
-function getDateInKolkata(iso: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(iso));
 }
 
 function weekdayShort(iso: string): string {
@@ -33,7 +24,7 @@ export function DebtCard({
   onResolveEarlier,
 }: DebtCardProps) {
   const earlier = debtBlocks.filter(
-    (b) => getDateInKolkata(b.start_at) < viewDate
+    (b) => dateInKolkata(b.start_at) < viewDate
   );
 
   if (earlier.length === 0) return null;

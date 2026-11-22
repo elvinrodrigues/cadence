@@ -3,13 +3,17 @@
 import React from 'react';
 import { Block, Habit, Settings, SleepSummary } from '@/lib/types';
 import {
+  accountedMinutes,
   awakeWindow,
   blockState,
+  elapsedAwakeWindow,
   focusSummary,
   formatHours,
+  formatSpan,
   minutesIntoDay,
   minutesToHHMM,
   nowMinutesIntoDay,
+  untrackedGaps,
 } from '@/lib/today-layout';
 
 interface SummaryProps {
@@ -83,12 +87,47 @@ export function Summary({
     );
   }
 
+  // Accounted stat
+  const nowMin = nowMinutesIntoDay(viewDate, now);
+  const elapsed = elapsedAwakeWindow(viewDate, currentDate, nowMin, settings);
+
+  let accountedTile: React.ReactNode = null;
+  if (!isFuture) {
+    if (!elapsed || nowMin < elapsed.start) {
+      accountedTile = (
+        <div className="stat" id="stat-accounted">
+          <div className="stat-label">Accounted</div>
+          <div className="stat-value">
+            <small>—</small>
+          </div>
+        </div>
+      );
+    } else {
+      const elapsedSpan = elapsed.end - elapsed.start;
+      const accMin = accountedMinutes(viewDate, blocks, elapsed.start, elapsed.end);
+      const pct = elapsedSpan > 0 ? Math.round((accMin / elapsedSpan) * 100) : 0;
+      const gaps = untrackedGaps(viewDate, blocks, elapsed.start, elapsed.end, 15);
+      const untrackedMin = gaps.reduce((sum, g) => sum + (g.end - g.start), 0);
+
+      accountedTile = (
+        <div className="stat" id="stat-accounted">
+          <div className="stat-label">Accounted</div>
+          <div className="stat-value">{pct}%</div>
+          {untrackedMin >= 15 ? (
+            <div className="stat-sub" style={{ color: 'var(--warning-text)' }}>
+              {formatSpan(untrackedMin)} untracked
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+  }
+
   // Day bar calculation
   const { wake, bed } = awakeWindow(settings);
   const span = bed - wake;
   const pct = (m: number) => Math.min(100, Math.max(0, ((m - wake) / span) * 100));
 
-  const nowMin = nowMinutesIntoDay(viewDate, now);
   const showNowMark = nowMin >= wake && nowMin <= bed;
 
   return (
@@ -109,6 +148,7 @@ export function Summary({
             <small> / {habits.length}</small>
           </div>
         </div>
+        {accountedTile}
       </div>
 
       <div
@@ -121,11 +161,17 @@ export function Summary({
           const e = pct(minutesIntoDay(viewDate, b.end_at));
           if (e <= s) return null;
           const st = blockState(b, now);
+          const isLogged = st === 'logged';
+          const color = b.category_color || 'var(--accent)';
           return (
             <span
               key={b.id}
               className={`daybar-seg s-${st}`}
-              style={{ left: `${s}%`, width: `${e - s}%` }}
+              style={{
+                left: `${s}%`,
+                width: `${e - s}%`,
+                ...(isLogged ? { background: color } : {}),
+              }}
             />
           );
         })}

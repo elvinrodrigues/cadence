@@ -14,9 +14,12 @@ import { getTodayDateString } from '@/lib/timezone';
 interface AppDataContextValue {
   categories: Category[];
   settings: Settings;
+  settingsLoaded: boolean;
   debt: DebtResponse;
   refreshDebt: () => Promise<void>;
   refreshAppData: () => Promise<void>;
+  refreshSettings: () => Promise<void>;
+  refreshCategories: () => Promise<void>;
   today: string | null;
   now: number;
   isDesktop: boolean | null;
@@ -33,6 +36,7 @@ export function AppDataProvider({
 }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [settings, setSettings] = useState<Settings>({});
+  const [settingsLoaded, setSettingsLoaded] = useState<boolean>(false);
   const [debt, setDebt] = useState<DebtResponse>({ count: 0, blocks: [] });
   // Stable SSR initial values
   const [today, setToday] = useState<string | null>(null);
@@ -52,6 +56,27 @@ export function AppDataProvider({
     }
   }, []);
 
+  const refreshSettings = useCallback(async () => {
+    try {
+      const setts = await api.getSettings();
+      setSettings(setts || {});
+      setSettingsLoaded(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      console.warn('Failed to refresh settings:', err);
+    }
+  }, []);
+
+  const refreshCategories = useCallback(async () => {
+    try {
+      const cats = await api.getCategories();
+      setCategories(cats || []);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      console.warn('Failed to refresh categories:', err);
+    }
+  }, []);
+
   const refreshAppData = useCallback(async () => {
     try {
       const [cats, setts] = await Promise.all([
@@ -66,6 +91,7 @@ export function AppDataProvider({
       ]);
       setCategories(cats || []);
       setSettings(setts || {});
+      setSettingsLoaded(true);
       await refreshDebt();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
@@ -111,9 +137,12 @@ export function AppDataProvider({
       value={{
         categories,
         settings,
+        settingsLoaded,
         debt,
         refreshDebt,
         refreshAppData,
+        refreshSettings,
+        refreshCategories,
         today,
         now,
         isDesktop,

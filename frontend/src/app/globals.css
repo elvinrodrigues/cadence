@@ -239,6 +239,7 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
   border-radius: var(--radius-sm); cursor: pointer; font-size: 18px; line-height: 1;
 }
 .btn-icon:hover { background: var(--surface-2); color: var(--text); }
+.btn-icon.active { background: var(--surface-2); color: var(--text); }
 
 .chip {
   display: inline-flex; align-items: center; gap: 5px;
@@ -311,7 +312,7 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
    Today — summary (stats + day bar)
    ========================================================== */
 .summary { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; }
-.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .stat {
   background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 10px;
   border: none; text-align: left; cursor: default;
@@ -331,6 +332,7 @@ button.stat:hover { background: var(--surface-3); }
 .daybar-seg.s-partial { background: var(--warning); }
 .daybar-seg.s-skipped, .daybar-seg.s-debt { background: var(--danger); }
 .daybar-seg.s-planned { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.daybar-seg.s-logged { background: var(--accent); }
 .daybar-now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); border-radius: 1px; }
 .daybar-legend { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-3); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
@@ -856,6 +858,152 @@ button.stat:hover { background: var(--surface-3); }
 button.nav-item {
   background: none;
   border: none;
-  font: inherit;
   cursor: pointer;
+}
+
+/* ==========================================================
+   Phase 1 additions: Logged blocks, untracked gaps, settings
+   ========================================================== */
+.bcard.is-logged {
+  background: color-mix(in srgb, var(--cat) 9%, var(--surface));
+  border-style: dashed;
+}
+
+.wblock.is-logged {
+  background: color-mix(in srgb, var(--cat) 9%, var(--surface));
+  border-style: dashed;
+}
+.wblock.is-logged::before {
+  border-style: dashed;
+}
+
+.tl-untracked {
+  width: 100%;
+  text-align: left;
+  border: 1px dashed var(--text-3);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 7%, transparent);
+  padding: 9px 12px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tl-untracked:hover {
+  border-color: var(--warning);
+  color: var(--warning-text);
+}
+
+.tg-untracked {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border: 1px dashed var(--text-3);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 7%, transparent);
+  padding: 6px 10px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  z-index: 2;
+}
+.tg-untracked:hover,
+.tg-untracked:focus-visible {
+  border-color: var(--warning);
+  color: var(--warning-text);
+  outline: none;
+}
+
+.cat-picker-group {
+  margin-bottom: 10px;
+}
+.cat-picker-group:last-child {
+  margin-bottom: 0;
+}
+.cat-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+.cat-lock-icon {
+  color: var(--text-3);
+  margin-left: 2px;
+}
+
+.settings-view {
+  padding-bottom: 40px;
+}
+.settings-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  margin-bottom: 20px;
+}
+.settings-section-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.color-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.1s ease, border-color 0.1s ease;
+}
+.color-swatch:hover {
+  transform: scale(1.1);
+}
+.color-swatch.active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.segmented-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.segmented-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+}
+.segmented-btn:hover {
+  background: var(--surface-2);
+}
+.segmented-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.segmented-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.segmented-btn.active .segmented-label {
+  color: var(--accent-text);
+}
+.segmented-hint {
+  font-size: 11px;
+  color: var(--text-3);
 }

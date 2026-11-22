@@ -1,5 +1,15 @@
 export type BlockStatus = 'planned' | 'done' | 'partial' | 'skipped' | 'moved';
 
+export type BlockKind = 'planned' | 'logged';
+
+export type CategoryType =
+  | 'focus'
+  | 'essential'
+  | 'leisure'
+  | 'waste'
+  | 'social'
+  | 'rest';
+
 export type SkipReason =
   | 'tired'
   | 'distracted'
@@ -16,6 +26,9 @@ export interface Block {
   start_at: string; // ISO string
   end_at: string; // ISO string
   status: BlockStatus;
+  kind: BlockKind;
+  category_type?: CategoryType;
+  category_private?: boolean;
   skip_reason: string | null;
   move_count: number;
   note: string;
@@ -30,6 +43,10 @@ export interface Category {
   id: number;
   name: string;
   color: string;
+  type: CategoryType;
+  private: boolean;
+  archived: boolean;
+  sort_order: number;
   created_at: string;
   updated_at: string;
 }
@@ -135,12 +152,33 @@ export interface ApplyTemplatesResponse {
   created_count: number;
 }
 
+export interface CategoryPayload {
+  name: string;
+  color: string;
+  type: CategoryType;
+  private?: boolean;
+  archived?: boolean;
+  sort_order?: number;
+}
+
 export interface CreateBlockPayload {
   title: string;
   category_id: number | null;
   start_at: string;
   end_at: string;
   note?: string;
+  kind?: BlockKind;
+}
+
+export interface UpdateBlockPayload {
+  title: string;
+  category_id: number | null;
+  note?: string;
+  status: BlockStatus;
+  skip_reason: string | null;
+  start_at: string;
+  end_at: string;
+  kind?: BlockKind;
 }
 
 export interface CreateTemplatePayload {

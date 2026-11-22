@@ -2,6 +2,7 @@ import {
   Block,
   BlockStatus,
   Category,
+  CategoryPayload,
   CreateBlockPayload,
   CreateTemplatePayload,
   DebtResponse,
@@ -14,6 +15,7 @@ import {
   SleepSummary,
   Template,
   UpcomingResponse,
+  UpdateBlockPayload,
   WeekResponse,
   ApplyTemplatesResponse,
 } from './types';
@@ -105,10 +107,19 @@ export const api = {
 
   // Categories
   getCategories: () => apiRequest<Category[]>('/api/categories'),
-  createCategory: (cat: { name: string; color: string }) =>
+  createCategory: (cat: CategoryPayload) =>
     apiRequest<Category>('/api/categories', {
       method: 'POST',
       body: JSON.stringify(cat),
+    }),
+  updateCategory: (id: number, cat: Partial<CategoryPayload>) =>
+    apiRequest<Category>(`/api/categories/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(cat),
+    }),
+  deleteCategory: (id: number) =>
+    apiRequest<{ ok: boolean }>(`/api/categories/${id}`, {
+      method: 'DELETE',
     }),
 
   // Blocks
@@ -140,7 +151,7 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ start_at: startAt, end_at: endAt }),
     }),
-  updateBlock: (id: number, block: Partial<Block>) =>
+  updateBlock: (id: number, block: UpdateBlockPayload) =>
     apiRequest<Block>(`/api/blocks/${id}`, {
       method: 'PUT',
       body: JSON.stringify(block),

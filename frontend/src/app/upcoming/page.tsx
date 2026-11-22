@@ -17,6 +17,8 @@ import { Icon } from '@/components/Icon';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
 import { SkipReasonModal } from '@/components/modals/SkipReasonModal';
+import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
+import { LogTimeModal } from '@/components/modals/LogTimeModal';
 
 interface UpcomingViewReadyProps {
   today: string;
@@ -166,6 +168,27 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                                 );
                                 await refreshDebt();
                                 await loadUpcomingData();
+                                if (Date.parse(block.start_at) < Date.now()) {
+                                  openModal(
+                                    <WhatDidYouDoModal
+                                      block={block}
+                                      onClose={closeModal}
+                                      onLogIt={() => {
+                                        openModal(
+                                          <LogTimeModal
+                                            defaultDate={block.start_at.slice(0, 10)}
+                                            defaultCategoryId={block.category_id}
+                                            onClose={closeModal}
+                                            onSuccess={async () => {
+                                              await refreshDebt();
+                                              await loadUpcomingData();
+                                            }}
+                                          />
+                                        );
+                                      }}
+                                    />
+                                  );
+                                }
                               } catch (err) {
                                 const message =
                                   err instanceof Error
@@ -273,6 +296,9 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                   day.blocks.map((b) => {
                     const timeRange = formatTimeRange(b.start_at, b.end_at);
                     const duration = formatDuration(b.start_at, b.end_at);
+                    const displayTitle = b.category_private
+                      ? b.category_name || 'Private'
+                      : b.title;
 
                     return (
                       <div
@@ -289,7 +315,7 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                           </span>
                         </div>
                         <div className="agenda-block-info">
-                          <div className="agenda-block-title">{b.title}</div>
+                          <div className="agenda-block-title">{displayTitle}</div>
                           <div className="agenda-block-meta">
                             <span
                               className="cat-pill"
