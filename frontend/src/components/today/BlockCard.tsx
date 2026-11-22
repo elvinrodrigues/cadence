@@ -133,6 +133,26 @@ export function BlockCard({
         <div className="bcard-title">{displayTitle}</div>
         {badge}
       </div>
+      {block.task_id ? (
+        <div
+          className="bcard-subtask"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+            fontSize: '12px',
+            color: 'var(--text-2)',
+            marginTop: '2px',
+          }}
+        >
+          <Icon name="subtask" size={12} />
+          <span>
+            {block.category_private
+              ? block.category_name || 'Private'
+              : block.task_title || 'Task'}
+          </span>
+        </div>
+      ) : null}
       <div className="bcard-meta">
         <span className="bcard-cat">
           <span className="cat-dot" style={{ backgroundColor: color }} />

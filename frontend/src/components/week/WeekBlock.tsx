@@ -66,6 +66,32 @@ export function WeekBlock({
         <span className="wblock-status">{statusIcon}</span>
       </div>
       <div className="wblock-title">{displayTitle}</div>
+      {block.task_id ? (
+        <div
+          className="wblock-subtask"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '3px',
+            fontSize: '11px',
+            color: 'var(--text-2)',
+            marginTop: '2px',
+          }}
+        >
+          <Icon name="subtask" size={11} />
+          <span
+            style={{
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {block.category_private
+              ? block.category_name || 'Private'
+              : block.task_title || 'Task'}
+          </span>
+        </div>
+      ) : null}
       {!isLogged && block.move_count > 0 ? (
         <div
           className={`wblock-meta ${

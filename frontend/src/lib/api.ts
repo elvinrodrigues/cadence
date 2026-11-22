@@ -18,6 +18,10 @@ import {
   UpdateBlockPayload,
   WeekResponse,
   ApplyTemplatesResponse,
+  Task,
+  TaskStatus,
+  CreateTaskPayload,
+  UpdateTaskPayload,
 } from './types';
 
 export class ApiError extends Error {
@@ -240,5 +244,42 @@ export const api = {
     apiRequest<DailyReview>('/api/review/day/close', {
       method: 'POST',
       body: JSON.stringify(data),
+    }),
+
+  // Tasks
+  getTasks: (params?: {
+    status?: 'open' | 'done' | 'dropped' | 'all' | 'overdue';
+    focus_date?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set('status', params.status);
+    if (params?.focus_date) q.set('focus_date', params.focus_date);
+    const qs = q.toString();
+    return apiRequest<Task[]>(qs ? `/api/tasks?${qs}` : '/api/tasks');
+  },
+  getTask: (id: number) => apiRequest<Task>(`/api/tasks/${id}`),
+  createTask: (task: CreateTaskPayload) =>
+    apiRequest<Task>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(task),
+    }),
+  updateTask: (id: number, task: UpdateTaskPayload) =>
+    apiRequest<Task>(`/api/tasks/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(task),
+    }),
+  setTaskStatus: (id: number, status: TaskStatus) =>
+    apiRequest<Task>(`/api/tasks/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  setTaskFocus: (id: number, date: string | null) =>
+    apiRequest<Task>(`/api/tasks/${id}/focus`, {
+      method: 'PUT',
+      body: JSON.stringify({ date }),
+    }),
+  deleteTask: (id: number) =>
+    apiRequest<{ ok: boolean }>(`/api/tasks/${id}`, {
+      method: 'DELETE',
     }),
 };

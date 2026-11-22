@@ -17,6 +17,51 @@ export type SkipReason =
   | 'priorities_changed'
   | 'other';
 
+export type TaskStatus = 'open' | 'done' | 'dropped';
+
+export type TaskPriority = 1 | 2 | 3;
+
+export interface Task {
+  id: number;
+  title: string;
+  notes: string;
+  category_id: number | null;
+  status: TaskStatus;
+  priority: TaskPriority;
+  due_date: string | null;
+  estimate_min: number | null;
+  focus_date: string | null;
+  done_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  category_name?: string | null;
+  category_color?: string | null;
+  category_type?: CategoryType | null;
+  category_private?: boolean;
+  block_count: number;
+  planned_minutes: number;
+  done_minutes: number;
+  next_block_start?: string | null;
+}
+
+export interface CreateTaskPayload {
+  title: string;
+  notes?: string;
+  category_id?: number | null;
+  priority?: TaskPriority;
+  due_date?: string | null;
+  estimate_min?: number | null;
+}
+
+export interface UpdateTaskPayload {
+  title: string;
+  notes?: string;
+  category_id?: number | null;
+  priority?: TaskPriority;
+  due_date?: string | null;
+  estimate_min?: number | null;
+}
+
 export interface Block {
   id: number;
   title: string;
@@ -29,6 +74,8 @@ export interface Block {
   kind: BlockKind;
   category_type?: CategoryType;
   category_private?: boolean;
+  task_id?: number | null;
+  task_title?: string | null;
   skip_reason: string | null;
   move_count: number;
   note: string;
@@ -168,6 +215,7 @@ export interface CreateBlockPayload {
   end_at: string;
   note?: string;
   kind?: BlockKind;
+  task_id?: number | null;
 }
 
 export interface UpdateBlockPayload {
@@ -179,6 +227,7 @@ export interface UpdateBlockPayload {
   start_at: string;
   end_at: string;
   kind?: BlockKind;
+  task_id?: number | null;
 }
 
 export interface CreateTemplatePayload {

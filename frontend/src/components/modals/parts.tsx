@@ -1,6 +1,6 @@
 import React from 'react';
 import { Icon } from '@/components/Icon';
-import { Category } from '@/lib/types';
+import { Category, Task } from '@/lib/types';
 import { TIMEZONE } from '@/lib/timezone';
 import { activeCategories, groupByType } from '@/lib/categories';
 
@@ -215,6 +215,175 @@ export function DurationHint({ startTime, endTime, id }: DurationHintProps) {
   return (
     <div id={id} className={cls}>
       {text}
+    </div>
+  );
+}
+
+interface TaskSelectProps {
+  selectedTaskId: number | null;
+  selectedTaskTitle?: string | null;
+  onSelect: (task: Task | null) => void;
+  today?: string | null;
+}
+
+export function TaskSelect({
+  selectedTaskId,
+  selectedTaskTitle,
+  onSelect,
+  today,
+}: TaskSelectProps) {
+  const [tasks, setTasks] = React.useState<Task[]>([]);
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [search, setSearch] = React.useState('');
+
+  React.useEffect(() => {
+    let active = true;
+    import('@/lib/api').then(({ api }) => {
+      api.getTasks({ status: 'open' }).then((res) => {
+        if (active) setTasks(res || []);
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const selected = tasks.find((t) => t.id === selectedTaskId);
+  const displayTitle = selected?.title || selectedTaskTitle;
+
+  if (selectedTaskId && displayTitle) {
+    return (
+      <div
+        className="list-row"
+        style={{
+          background: 'var(--surface-2)',
+          padding: '6px 10px',
+          borderRadius: 'var(--radius-sm)',
+        }}
+      >
+        <Icon name="checklist" size={14} />
+        <span
+          style={{
+            fontSize: '13px',
+            fontWeight: 500,
+            flex: 1,
+            marginLeft: '6px',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {displayTitle}
+        </span>
+        <button
+          type="button"
+          className="btn-ghost btn-sm"
+          style={{ padding: '0 6px', height: '24px' }}
+          onClick={() => onSelect(null)}
+        >
+          Clear
+        </button>
+      </div>
+    );
+  }
+
+  const currentDate = today || new Date().toISOString().slice(0, 10);
+  const filtered = tasks.filter((t) => {
+    if (!search.trim()) return true;
+    return t.title.toLowerCase().includes(search.toLowerCase());
+  });
+
+  return (
+    <div style={{ position: 'relative' }}>
+      {!isOpen ? (
+        <button
+          type="button"
+          className="action-btn btn-sm"
+          onClick={() => setIsOpen(true)}
+        >
+          <Icon name="plus" size={12} /> Link to task
+        </button>
+      ) : (
+        <div
+          style={{
+            border: '1px solid var(--border-strong)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '8px',
+            background: 'var(--surface)',
+          }}
+        >
+          <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
+            <input
+              type="search"
+              className="form-input"
+              style={{ height: '30px', padding: '4px 8px', fontSize: '12px' }}
+              placeholder="Search open tasks…"
+              autoFocus
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => {
+                setIsOpen(false);
+                setSearch('');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+          <div style={{ maxHeight: '160px', overflowY: 'auto' }}>
+            {filtered.length === 0 ? (
+              <div
+                className="empty-desc"
+                style={{ fontSize: '12px', padding: '6px 0' }}
+              >
+                No open tasks
+              </div>
+            ) : (
+              filtered.map((t) => {
+                return (
+                  <div
+                    key={t.id}
+                    className="list-row"
+                    style={{
+                      padding: '6px 8px',
+                      cursor: 'pointer',
+                      borderRadius: '4px',
+                    }}
+                    onClick={() => {
+                      onSelect(t);
+                      setIsOpen(false);
+                      setSearch('');
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '13px',
+                        flex: 1,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {t.title}
+                    </span>
+                    {t.due_date ? (
+                      <span
+                        className="duration-pill"
+                        style={{ fontSize: '10px', marginLeft: '6px' }}
+                      >
+                        {t.due_date === currentDate ? 'Today' : t.due_date}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

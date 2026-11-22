@@ -16,6 +16,7 @@ import {
   ModalFooter,
   CategoryChips,
   DurationHint,
+  TaskSelect,
 } from './parts';
 
 interface EditBlockModalProps {
@@ -30,11 +31,13 @@ export function EditBlockModal({
   onSaved,
 }: EditBlockModalProps) {
   const isLogged = block.kind === 'logged';
-  const { categories, refreshDebt } = useAppData();
+  const { categories, refreshDebt, today } = useAppData();
   const { showToast } = useToast();
 
   const [title, setTitle] = useState(block.title);
   const [categoryId, setCategoryId] = useState<number | null>(block.category_id);
+  const [taskId, setTaskId] = useState<number | null>(block.task_id ?? null);
+  const [taskTitle, setTaskTitle] = useState<string | null>(block.task_title ?? null);
   const [note, setNote] = useState(block.note || '');
 
   // Logged block timing fields
@@ -80,6 +83,7 @@ export function EditBlockModal({
           start_at: startAt,
           end_at: endAt,
           kind: 'logged',
+          task_id: taskId,
         });
       } else {
         await api.updateBlock(block.id, {
@@ -91,6 +95,7 @@ export function EditBlockModal({
           start_at: block.start_at,
           end_at: block.end_at,
           kind: 'planned',
+          task_id: taskId,
         });
       }
 
@@ -137,6 +142,24 @@ export function EditBlockModal({
             autoFocus
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+          />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Task <span className="form-optional">optional</span></label>
+          <TaskSelect
+            selectedTaskId={taskId}
+            selectedTaskTitle={taskTitle}
+            today={today}
+            onSelect={(selectedTask) => {
+              if (selectedTask) {
+                setTaskId(selectedTask.id);
+                setTaskTitle(selectedTask.title);
+              } else {
+                setTaskId(null);
+                setTaskTitle(null);
+              }
+            }}
           />
         </div>
 

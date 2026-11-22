@@ -6,6 +6,7 @@ import {
   Block,
   CreateBlockPayload,
   CreateTemplatePayload,
+  Task,
   Template,
   WeekResponse,
 } from '@/lib/types';
@@ -35,12 +36,17 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
 
   const [weekStartDate, setWeekStartDate] = useState<string>(initialWeekStart);
   const [weekData, setWeekData] = useState<WeekResponse | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [openBlockIds, setOpenBlockIds] = useState<Set<number>>(new Set());
 
   const loadWeekData = useCallback(async () => {
     try {
-      const data = await api.getWeekBlocks(weekStartDate);
+      const [data, tasksData] = await Promise.all([
+        api.getWeekBlocks(weekStartDate),
+        api.getTasks({ status: 'all' }).catch(() => []),
+      ]);
       setWeekData(data);
+      setTasks(tasksData || []);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       const message =
@@ -51,10 +57,15 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
 
   useEffect(() => {
     let active = true;
-    api
-      .getWeekBlocks(weekStartDate)
-      .then((data) => {
-        if (active) setWeekData(data);
+    Promise.all([
+      api.getWeekBlocks(weekStartDate),
+      api.getTasks({ status: 'all' }).catch(() => []),
+    ])
+      .then(([data, tasksData]) => {
+        if (active) {
+          setWeekData(data);
+          setTasks(tasksData || []);
+        }
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) return;
@@ -281,19 +292,25 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
       <WeekSummary blocks={allBlocks} now={now} />
 
       <div id="week-grid-container" className="week-grid">
-        {(weekData?.days || []).map((day) => (
-          <DayColumn
-            key={day.date}
-            day={day}
-            currentDate={today}
-            now={now}
-            openBlockIds={openBlockIds}
-            onOpenDay={(d) => router.push(`/?date=${d}`)}
-            onAddBlock={(d) => promptCreateBlock(d)}
-            onToggleBlockOpen={toggleBlockOpen}
-            onBlockAction={handleBlockAction}
-          />
-        ))}
+        {(weekData?.days || []).map((day) => {
+          const tasksDueThisDay = tasks.filter(
+            (t) => t.due_date === day.date && t.status !== 'dropped'
+          );
+          return (
+            <DayColumn
+              key={day.date}
+              day={day}
+              currentDate={today}
+              tasksDue={tasksDueThisDay}
+              now={now}
+              openBlockIds={openBlockIds}
+              onOpenDay={(d) => router.push(`/?date=${d}`)}
+              onAddBlock={(d) => promptCreateBlock(d)}
+              onToggleBlockOpen={toggleBlockOpen}
+              onBlockAction={handleBlockAction}
+            />
+          );
+        })}
       </div>
     </div>
   );

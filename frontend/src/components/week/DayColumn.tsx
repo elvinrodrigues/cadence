@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Block, DayWorkload } from '@/lib/types';
+import { Block, DayWorkload, Task } from '@/lib/types';
 import { formatDateFriendly, TIMEZONE } from '@/lib/timezone';
 import { Icon } from '@/components/Icon';
 import { WeekBlock } from './WeekBlock';
@@ -9,6 +9,7 @@ import { WeekBlock } from './WeekBlock';
 interface DayColumnProps {
   day: DayWorkload;
   currentDate: string;
+  tasksDue?: Task[];
   now: number;
   openBlockIds: Set<number>;
   onOpenDay: (date: string) => void;
@@ -20,6 +21,7 @@ interface DayColumnProps {
 export function DayColumn({
   day,
   currentDate,
+  tasksDue,
   now,
   openBlockIds,
   onOpenDay,
@@ -90,6 +92,34 @@ export function DayColumn({
           {overlapIds.size > 0 ? (
             <span className="day-note is-warn">Overlapping blocks</span>
           ) : null}
+        </div>
+      ) : null}
+
+      {tasksDue && tasksDue.length > 0 ? (
+        <div
+          className="day-due-tasks"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}
+        >
+          {tasksDue.map((t) => {
+            const isOverdue =
+              t.status === 'open' && t.due_date !== null && t.due_date < currentDate;
+            const isDone = t.status === 'done';
+            const displayTitle = t.category_private
+              ? t.category_name || 'Private'
+              : t.title;
+
+            return (
+              <span
+                key={t.id}
+                className={`due-chip ${isOverdue ? 'is-overdue' : ''} ${
+                  isDone ? 'is-done' : ''
+                }`}
+                title={displayTitle}
+              >
+                {displayTitle}
+              </span>
+            );
+          })}
         </div>
       ) : null}
 

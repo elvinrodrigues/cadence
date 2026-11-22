@@ -509,16 +509,20 @@ button.stat:hover { background: var(--surface-3); }
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
     grid-template-areas:
+      "timeline top3"
+      "timeline due"
       "timeline summary"
       "timeline habits"
       "timeline debt"
       "timeline close"
       "timeline .";
-    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto auto 1fr;
     column-gap: 28px;
     row-gap: 14px;
     align-items: start;
   }
+  .area-top3 { grid-area: top3; }
+  .area-due { grid-area: due; }
   .area-summary { grid-area: summary; }
   .area-habits { grid-area: habits; }
   .area-timeline { grid-area: timeline; }
@@ -1006,4 +1010,109 @@ button.nav-item {
 .segmented-hint {
   font-size: 11px;
   color: var(--text-3);
+}
+
+/* ==========================================================
+   Phase 2: Tasks
+   ========================================================== */
+.task-round-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.task-round-check:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.task-round-check.is-checked {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+
+.floating-add-btn {
+  position: fixed;
+  right: 20px;
+  bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 16px);
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  border: none;
+  cursor: pointer;
+  z-index: 45;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.floating-add-btn:hover {
+  background: var(--accent-hover);
+  transform: scale(1.05);
+}
+.floating-add-btn:active {
+  transform: scale(0.95);
+}
+@media (min-width: 900px) {
+  .floating-add-btn {
+    display: none;
+  }
+}
+
+.menu-item-btn {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+}
+.menu-item-btn:hover {
+  background: var(--surface-2);
+}
+.menu-item-btn.is-danger {
+  color: var(--danger-text);
+}
+.menu-item-btn.is-danger:hover {
+  background: var(--danger-bg);
+}
+
+.due-chip {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  display: inline-block;
+}
+.due-chip.is-overdue {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.due-chip.is-done {
+  text-decoration: line-through;
+  color: var(--text-3);
+  opacity: 0.75;
 }

@@ -7,7 +7,7 @@ import React, {
   useEffect,
   useCallback,
 } from 'react';
-import { Category, DebtResponse, Settings } from '@/lib/types';
+import { Category, DebtResponse, Settings, Task } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { getTodayDateString } from '@/lib/timezone';
 
@@ -16,6 +16,7 @@ interface AppDataContextValue {
   settings: Settings;
   settingsLoaded: boolean;
   debt: DebtResponse;
+  overdueTasks: Task[];
   refreshDebt: () => Promise<void>;
   refreshAppData: () => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -38,6 +39,7 @@ export function AppDataProvider({
   const [settings, setSettings] = useState<Settings>({});
   const [settingsLoaded, setSettingsLoaded] = useState<boolean>(false);
   const [debt, setDebt] = useState<DebtResponse>({ count: 0, blocks: [] });
+  const [overdueTasks, setOverdueTasks] = useState<Task[]>([]);
   // Stable SSR initial values
   const [today, setToday] = useState<string | null>(null);
   const [now, setNow] = useState<number>(0);
@@ -45,11 +47,23 @@ export function AppDataProvider({
 
   const refreshDebt = useCallback(async () => {
     try {
-      const data = await api.getDebt();
+      const [debtData, overdueData] = await Promise.all([
+        api.getDebt().catch((err) => {
+          if (err instanceof ApiError && err.status === 401) return { count: 0, blocks: [] };
+          throw err;
+        }),
+        api.getTasks({ status: 'overdue' }).catch((err) => {
+          if (err instanceof ApiError && err.status === 401) return [];
+          throw err;
+        }),
+      ]);
+      const blocks = debtData?.blocks || [];
+      const tasks = overdueData || [];
       setDebt({
-        count: data.count || 0,
-        blocks: data.blocks || [],
+        count: blocks.length + tasks.length,
+        blocks,
       });
+      setOverdueTasks(tasks);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       console.warn('Debt check failed:', err);
@@ -139,6 +153,7 @@ export function AppDataProvider({
         settings,
         settingsLoaded,
         debt,
+        overdueTasks,
         refreshDebt,
         refreshAppData,
         refreshSettings,

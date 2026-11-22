@@ -11,6 +11,7 @@ import {
   Habit,
   LogSleepPayload,
   SleepSummary,
+  Task,
 } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { addDays, dateInKolkata, getCurrentISTClock } from '@/lib/timezone';
@@ -32,6 +33,9 @@ import { TimelineList } from '@/components/today/TimelineList';
 import { TimelineGrid } from '@/components/today/TimelineGrid';
 import { DebtCard } from '@/components/today/DebtCard';
 import { DayCloseCard } from '@/components/today/DayCloseCard';
+import { TopThreeCard } from '@/components/today/TopThreeCard';
+import { DueTasksCard } from '@/components/today/DueTasksCard';
+import { PickTasksModal } from '@/components/modals/PickTasksModal';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { LogTimeModal } from '@/components/modals/LogTimeModal';
 import { SleepLogModal } from '@/components/modals/SleepLogModal';
@@ -52,7 +56,7 @@ function TodayViewReady({
   today,
   onSetViewDate,
 }: TodayViewReadyProps) {
-  const { categories, settings, debt, now, isDesktop, refreshDebt } =
+  const { categories, settings, debt, overdueTasks, now, isDesktop, refreshDebt } =
     useAppData();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
@@ -61,6 +65,8 @@ function TodayViewReady({
   const [habits, setHabits] = useState<Habit[]>([]);
   const [sleepSummary, setSleepSummary] = useState<SleepSummary | null>(null);
   const [todayReview, setTodayReview] = useState<DailyReview | null>(null);
+  const [pinnedTasks, setPinnedTasks] = useState<Task[]>([]);
+  const [openTasks, setOpenTasks] = useState<Task[]>([]);
   const [openBlockIds, setOpenBlockIds] = useState<Set<number>>(new Set());
 
   // Reset open cards when viewing a different date
@@ -94,17 +100,27 @@ function TodayViewReady({
   // Fetch data for viewDate
   const loadDayData = useCallback(async () => {
     try {
-      const [fetchedBlocks, fetchedHabits, fetchedSleep, fetchedReview] =
-        await Promise.all([
-          api.getBlocksForDate(viewDate),
-          api.getHabits(viewDate).catch(() => []),
-          api.getSleepSummary(viewDate).catch(() => null),
-          api.getDayReview(viewDate).catch(() => null),
-        ]);
+      const [
+        fetchedBlocks,
+        fetchedHabits,
+        fetchedSleep,
+        fetchedReview,
+        fetchedPinned,
+        fetchedOpen,
+      ] = await Promise.all([
+        api.getBlocksForDate(viewDate),
+        api.getHabits(viewDate).catch(() => []),
+        api.getSleepSummary(viewDate).catch(() => null),
+        api.getDayReview(viewDate).catch(() => null),
+        api.getTasks({ focus_date: viewDate }).catch(() => []),
+        api.getTasks({ status: 'open' }).catch(() => []),
+      ]);
       setBlocks(fetchedBlocks || []);
       setHabits(fetchedHabits || []);
       setSleepSummary(fetchedSleep);
       setTodayReview(fetchedReview);
+      setPinnedTasks(fetchedPinned || []);
+      setOpenTasks(fetchedOpen || []);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       showToast('Failed to load today', 'error');
@@ -118,13 +134,17 @@ function TodayViewReady({
       api.getHabits(viewDate).catch(() => []),
       api.getSleepSummary(viewDate).catch(() => null),
       api.getDayReview(viewDate).catch(() => null),
+      api.getTasks({ focus_date: viewDate }).catch(() => []),
+      api.getTasks({ status: 'open' }).catch(() => []),
     ])
-      .then(([b, h, s, r]) => {
+      .then(([b, h, s, r, p, o]) => {
         if (!active) return;
         setBlocks(b || []);
         setHabits(h || []);
         setSleepSummary(s);
         setTodayReview(r);
+        setPinnedTasks(p || []);
+        setOpenTasks(o || []);
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) return;
@@ -256,6 +276,74 @@ function TodayViewReady({
       loadDayData,
     ]
   );
+
+  const handleToggleTaskDone = useCallback(
+    async (task: Task) => {
+      try {
+        const nextStatus = task.status === 'done' ? 'open' : 'done';
+        await api.setTaskStatus(task.id, nextStatus);
+        showToast(
+          nextStatus === 'done' ? 'Task marked done' : 'Task reopened',
+          'success'
+        );
+        await refreshDebt();
+        await loadDayData();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) return;
+        const msg =
+          err instanceof Error ? err.message : 'Failed to update task';
+        showToast(msg, 'error');
+      }
+    },
+    [refreshDebt, loadDayData, showToast]
+  );
+
+  const handlePlanTask = useCallback(
+    (task: Task) => {
+      openModal(
+        <CreateBlockModal
+          categories={categories}
+          defaultDate={viewDate}
+          task={task}
+          onClose={closeModal}
+          onSubmit={async (blockData: CreateBlockPayload) => {
+            try {
+              await api.createBlock(blockData);
+              showToast('Block planned', 'success');
+              await refreshDebt();
+              await loadDayData();
+            } catch (err) {
+              const message =
+                err instanceof Error ? err.message : 'Failed to create block';
+              showToast(message, 'error');
+            }
+          }}
+        />
+      );
+    },
+    [
+      categories,
+      viewDate,
+      openModal,
+      closeModal,
+      showToast,
+      refreshDebt,
+      loadDayData,
+    ]
+  );
+
+  const handleOpenPickTasks = useCallback(() => {
+    openModal(
+      <PickTasksModal
+        targetDate={viewDate}
+        onClose={closeModal}
+        onUpdated={async () => {
+          await refreshDebt();
+          await loadDayData();
+        }}
+      />
+    );
+  }, [viewDate, openModal, closeModal, refreshDebt, loadDayData]);
 
   const openSleepModal = useCallback(() => {
     openModal(
@@ -434,6 +522,16 @@ function TodayViewReady({
     promptLogTime,
   ]);
 
+  const pinnedTaskIds = new Set(pinnedTasks.map((t) => t.id));
+  const hasDueTasks =
+    viewDate >= today &&
+    openTasks.some((t) => {
+      if (t.status !== 'open') return false;
+      if (pinnedTaskIds.has(t.id)) return false;
+      if (!t.due_date) return false;
+      return t.due_date < today || t.due_date === viewDate;
+    });
+
   return (
     <div id="today-view" className="sub-view today">
       <TodayHeader
@@ -446,6 +544,29 @@ function TodayViewReady({
       />
 
       <div className="today-grid">
+        <div className="area-top3" id="top-three-wrapper">
+          <TopThreeCard
+            viewDate={viewDate}
+            tasks={pinnedTasks}
+            onToggleDone={handleToggleTaskDone}
+            onPlanTask={handlePlanTask}
+            onOpenPickModal={handleOpenPickTasks}
+          />
+        </div>
+
+        {hasDueTasks ? (
+          <div className="area-due" id="due-tasks-wrapper">
+            <DueTasksCard
+              viewDate={viewDate}
+              currentDate={today}
+              tasks={openTasks}
+              pinnedTaskIds={pinnedTaskIds}
+              onToggleDone={handleToggleTaskDone}
+              onPlanTask={handlePlanTask}
+            />
+          </div>
+        ) : null}
+
         <div className="area-summary" id="summary-container">
           <Summary
             viewDate={viewDate}
@@ -524,68 +645,12 @@ function TodayViewReady({
               openModal(
                 <DebtDrawer
                   debtBlocks={debt.blocks}
+                  overdueTasks={overdueTasks}
                   onClose={closeModal}
-                  onResolve={async (
-                    block: Block,
-                    action: 'done' | 'partial' | 'skip'
-                  ) => {
-                    if (action === 'skip') {
-                      openModal(
-                        <SkipReasonModal
-                          block={block}
-                          onClose={closeModal}
-                          onConfirm={async (reason) => {
-                            try {
-                              await api.updateStatus(block.id, 'skipped', reason);
-                              showToast(`Resolved: ${block.title}`, 'success');
-                              await refreshDebt();
-                              await loadDayData();
-                              if (Date.parse(block.start_at) < Date.now()) {
-                                openModal(
-                                  <WhatDidYouDoModal
-                                    block={block}
-                                    onClose={closeModal}
-                                    onLogIt={() => {
-                                      const bDate = dateInKolkata(block.start_at);
-                                      const sMin = minutesIntoDay(bDate, block.start_at);
-                                      const eMin = minutesIntoDay(bDate, block.end_at);
-                                      const nMin = nowMinutesIntoDay(bDate, Date.now());
-                                      const prefill = logPrefill(sMin, eMin, nMin);
-                                      promptLogTime({
-                                        date: bDate,
-                                        start: minutesToHHMM(prefill.start),
-                                        end: minutesToHHMM(prefill.end),
-                                        categoryId: block.category_id,
-                                      });
-                                    }}
-                                  />
-                                );
-                              }
-                            } catch (err) {
-                              const message =
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Failed to resolve block';
-                              showToast(message, 'error');
-                            }
-                          }}
-                        />
-                      );
-                    } else {
-                      try {
-                        await api.updateStatus(block.id, action);
-                        showToast(`Marked ${action}: ${block.title}`, 'success');
-                        await refreshDebt();
-                        await loadDayData();
-                      } catch (err) {
-                        const message =
-                          err instanceof Error
-                            ? err.message
-                            : 'Failed to resolve block';
-                        showToast(message, 'error');
-                      }
-                    }
+                  onResolve={(block, action) => {
+                    handleBlockAction(block, action);
                   }}
+                  onTaskResolved={loadDayData}
                 />
               );
             }}

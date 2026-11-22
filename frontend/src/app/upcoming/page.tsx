@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Block, CreateBlockPayload, UpcomingResponse } from '@/lib/types';
+import { Block, CreateBlockPayload, Task, UpcomingResponse } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import {
   formatDateFriendly,
@@ -16,27 +16,29 @@ import { useBlockActions } from '@/components/block-actions';
 import { Icon } from '@/components/Icon';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
-import { SkipReasonModal } from '@/components/modals/SkipReasonModal';
-import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
-import { LogTimeModal } from '@/components/modals/LogTimeModal';
 
 interface UpcomingViewReadyProps {
   today: string;
 }
 
 function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
-  const { categories, debt, refreshDebt } = useAppData();
+  const { categories, debt, overdueTasks, refreshDebt } = useAppData();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
 
   const [upcomingData, setUpcomingData] = useState<UpcomingResponse | null>(
     null
   );
+  const [tasks, setTasks] = useState<Task[]>([]);
 
   const loadUpcomingData = useCallback(async () => {
     try {
-      const data = await api.getUpcomingBlocks(14);
+      const [data, tasksData] = await Promise.all([
+        api.getUpcomingBlocks(14),
+        api.getTasks({ status: 'all' }).catch(() => []),
+      ]);
       setUpcomingData(data);
+      setTasks(tasksData || []);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       const message =
@@ -47,10 +49,15 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
 
   useEffect(() => {
     let active = true;
-    api
-      .getUpcomingBlocks(14)
-      .then((data) => {
-        if (active) setUpcomingData(data);
+    Promise.all([
+      api.getUpcomingBlocks(14),
+      api.getTasks({ status: 'all' }).catch(() => []),
+    ])
+      .then(([data, tasksData]) => {
+        if (active) {
+          setUpcomingData(data);
+          setTasks(tasksData || []);
+        }
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) return;
@@ -145,78 +152,12 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                 openModal(
                   <DebtDrawer
                     debtBlocks={debt.blocks}
+                    overdueTasks={overdueTasks}
                     onClose={closeModal}
-                    onResolve={async (
-                      block: Block,
-                      action: 'done' | 'partial' | 'skip'
-                    ) => {
-                      if (action === 'skip') {
-                        openModal(
-                          <SkipReasonModal
-                            block={block}
-                            onClose={closeModal}
-                            onConfirm={async (reason) => {
-                              try {
-                                await api.updateStatus(
-                                  block.id,
-                                  'skipped',
-                                  reason
-                                );
-                                showToast(
-                                  `Resolved: ${block.title}`,
-                                  'success'
-                                );
-                                await refreshDebt();
-                                await loadUpcomingData();
-                                if (Date.parse(block.start_at) < Date.now()) {
-                                  openModal(
-                                    <WhatDidYouDoModal
-                                      block={block}
-                                      onClose={closeModal}
-                                      onLogIt={() => {
-                                        openModal(
-                                          <LogTimeModal
-                                            defaultDate={block.start_at.slice(0, 10)}
-                                            defaultCategoryId={block.category_id}
-                                            onClose={closeModal}
-                                            onSuccess={async () => {
-                                              await refreshDebt();
-                                              await loadUpcomingData();
-                                            }}
-                                          />
-                                        );
-                                      }}
-                                    />
-                                  );
-                                }
-                              } catch (err) {
-                                const message =
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Failed to resolve block';
-                                showToast(message, 'error');
-                              }
-                            }}
-                          />
-                        );
-                      } else {
-                        try {
-                          await api.updateStatus(block.id, action);
-                          showToast(
-                            `Marked ${action}: ${block.title}`,
-                            'success'
-                          );
-                          await refreshDebt();
-                          await loadUpcomingData();
-                        } catch (err) {
-                          const message =
-                            err instanceof Error
-                              ? err.message
-                              : 'Failed to resolve block';
-                          showToast(message, 'error');
-                        }
-                      }
+                    onResolve={(block, action) => {
+                      handleBlockAction(block, action);
                     }}
+                    onTaskResolved={loadUpcomingData}
                   />
                 );
               }}
@@ -288,6 +229,59 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                 </div>
               </div>
 
+              {(() => {
+                const tasksDueThisDay = tasks.filter(
+                  (t) => t.due_date === day.date && t.status !== 'dropped'
+                );
+                if (tasksDueThisDay.length === 0) return null;
+                return (
+                  <div
+                    className="agenda-due-line"
+                    style={{
+                      fontSize: '0.78rem',
+                      color: 'var(--text-2)',
+                      marginTop: '6px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, color: 'var(--text-3)' }}>
+                      Due:
+                    </span>
+                    {tasksDueThisDay.map((t, idx) => {
+                      const isDone = t.status === 'done';
+                      const isOverdue =
+                        t.status === 'open' &&
+                        t.due_date !== null &&
+                        t.due_date < today;
+                      const displayTitle = t.category_private
+                        ? t.category_name || 'Private'
+                        : t.title;
+
+                      return (
+                        <span
+                          key={t.id}
+                          style={{
+                            textDecoration: isDone ? 'line-through' : 'none',
+                            color: isOverdue
+                              ? 'var(--danger-text)'
+                              : isDone
+                              ? 'var(--text-3)'
+                              : 'var(--text)',
+                            fontWeight: isOverdue ? 600 : 400,
+                          }}
+                        >
+                          {displayTitle}
+                          {idx < tasksDueThisDay.length - 1 ? ' · ' : ''}
+                        </span>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
               <div
                 className="agenda-blocks-container"
                 style={{ marginTop: '8px' }}
@@ -316,6 +310,25 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                         </div>
                         <div className="agenda-block-info">
                           <div className="agenda-block-title">{displayTitle}</div>
+                          {b.task_id ? (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.7rem',
+                                color: 'var(--text-muted)',
+                                marginTop: '1px',
+                              }}
+                            >
+                              <Icon name="subtask" size={10} />
+                              <span>
+                                {b.category_private
+                                  ? b.category_name || 'Private'
+                                  : b.task_title || 'Task'}
+                              </span>
+                            </div>
+                          ) : null}
                           <div className="agenda-block-meta">
                             <span
                               className="cat-pill"

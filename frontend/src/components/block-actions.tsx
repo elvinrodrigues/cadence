@@ -18,6 +18,7 @@ import { MoveModal } from '@/components/modals/MoveModal';
 import { EditBlockModal } from '@/components/modals/EditBlockModal';
 import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
 import { LogTimeModal } from '@/components/modals/LogTimeModal';
+import { TaskDonePromptModal } from '@/components/modals/TaskDonePromptModal';
 
 interface UseBlockActionsOptions {
   onRefreshScreen?: () => Promise<void> | void;
@@ -72,6 +73,16 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
             await api.updateStatus(block.id, 'done');
             showToast('Marked as done', 'success');
             await refreshAll();
+            if (block.task_id) {
+              openModal(
+                <TaskDonePromptModal
+                  taskId={block.task_id}
+                  taskTitle={block.task_title || 'task'}
+                  onClose={closeModal}
+                  onSuccess={refreshAll}
+                />
+              );
+            }
             break;
 
           case 'partial':

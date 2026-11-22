@@ -13,10 +13,9 @@ import {
   useAppData,
 } from '@/components/providers/AppDataProvider';
 import { ModalProvider, useModal } from '@/components/providers/ModalProvider';
+import { useBlockActions } from '@/components/block-actions';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
-import { SkipReasonModal } from '@/components/modals/SkipReasonModal';
-import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
-import { LogTimeModal } from '@/components/modals/LogTimeModal';
+import { QuickTaskModal } from '@/components/modals/QuickTaskModal';
 
 type AuthState = 'checking' | 'authed' | 'guest';
 
@@ -37,68 +36,46 @@ function AppShellInner({
   const router = useRouter();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
-  const { debt, refreshDebt, now } = useAppData();
+  const { debt, overdueTasks, refreshDebt, now } = useAppData();
+  const { handleBlockAction } = useBlockActions({ onRefreshScreen: refreshDebt });
   const [clock, setClock] = useState('');
 
   useEffect(() => {
     setClock(getCurrentISTClock());
   }, [now]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'n' || e.key === 'N') {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        if (document.querySelector('.modal-backdrop')) return;
+        if (
+          e.target instanceof Element &&
+          e.target.closest('input, textarea, select, [contenteditable]')
+        ) {
+          return;
+        }
+        e.preventDefault();
+        openModal(
+          <QuickTaskModal
+            onClose={closeModal}
+            onSuccess={refreshDebt}
+          />
+        );
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [openModal, closeModal, refreshDebt]);
+
   const handleOpenDebt = () => {
     openModal(
       <DebtDrawer
         debtBlocks={debt.blocks}
+        overdueTasks={overdueTasks}
         onClose={closeModal}
-        onResolve={async (block: Block, action: 'done' | 'partial' | 'skip') => {
-          if (action === 'skip') {
-            openModal(
-              <SkipReasonModal
-                block={block}
-                onClose={closeModal}
-                onConfirm={async (reason) => {
-                  try {
-                    await api.updateStatus(block.id, 'skipped', reason);
-                    showToast(`Resolved: ${block.title}`, 'success');
-                    await refreshDebt();
-                    if (Date.parse(block.start_at) < Date.now()) {
-                      openModal(
-                        <WhatDidYouDoModal
-                          block={block}
-                          onClose={closeModal}
-                          onLogIt={() => {
-                            openModal(
-                              <LogTimeModal
-                                defaultDate={block.start_at.slice(0, 10)}
-                                defaultCategoryId={block.category_id}
-                                onClose={closeModal}
-                                onSuccess={refreshDebt}
-                              />
-                            );
-                          }}
-                        />
-                      );
-                    }
-                  } catch (err) {
-                    const message =
-                      err instanceof Error
-                        ? err.message
-                        : 'Failed to resolve block';
-                    showToast(message, 'error');
-                  }
-                }}
-              />
-            );
-          } else {
-            try {
-              await api.updateStatus(block.id, action);
-              showToast(`Marked ${action}: ${block.title}`, 'success');
-              await refreshDebt();
-            } catch (err) {
-              const message =
-                err instanceof Error ? err.message : 'Failed to resolve block';
-              showToast(message, 'error');
-            }
-          }
+        onResolve={(block: Block, action: 'done' | 'partial' | 'skip') => {
+          handleBlockAction(block, action);
         }}
       />
     );
@@ -140,6 +117,16 @@ function AppShellInner({
                 <Icon name="sun" />
               </span>
               <span className="nav-label">Today</span>
+            </Link>
+            <Link
+              href="/tasks"
+              className={`nav-item ${pathname === '/tasks' ? 'active' : ''}`}
+              data-page="tasks"
+            >
+              <span className="nav-icon">
+                <Icon name="checklist" />
+              </span>
+              <span className="nav-label">Tasks</span>
             </Link>
             <Link
               href="/week"
