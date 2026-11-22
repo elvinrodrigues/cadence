@@ -10,6 +10,7 @@ import {
 import { dateInKolkata, formatTimeRange } from '@/lib/timezone';
 import { isRunning, elapsedMs, formatClock, actualSummary, canStartBlock } from '@/lib/actual';
 import { canDeleteBlock } from '@/lib/blocks';
+import { SKIP_REASON_LABELS } from '@/components/modals/SkipReasonModal';
 import { Icon } from '@/components/Icon';
 
 interface BlockCardProps {
@@ -104,7 +105,7 @@ export function BlockCard({
     );
   } else if (st === 'skipped') {
     const reason = block.skip_reason
-      ? ` · ${block.skip_reason.replace('_', ' ')}`
+      ? ` · ${SKIP_REASON_LABELS[block.skip_reason] || block.skip_reason}`
       : '';
     badge = (
       <span className="bcard-badge">
@@ -213,6 +214,9 @@ export function BlockCard({
       {progress}
       {block.note && !block.category_private ? (
         <div className="bcard-note">{block.note}</div>
+      ) : null}
+      {st === 'skipped' && block.skip_note && !block.category_private ? (
+        <div className="bcard-note">Skipped: {block.skip_note}</div>
       ) : null}
       {(block.warnings || []).map((w, i) => (
         <div key={i} className="bcard-warn">

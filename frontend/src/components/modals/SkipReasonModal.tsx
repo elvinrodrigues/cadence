@@ -8,8 +8,19 @@ import { displayTitle } from '@/lib/privacy';
 interface SkipReasonModalProps {
   block: Block;
   onClose: () => void;
-  onConfirm: (reason: string) => void;
+  onConfirm: (reason: string, note: string) => void;
 }
+
+// Matches the server's limit on skip notes.
+export const SKIP_NOTE_MAX = 500;
+
+export const SKIP_REASON_LABELS: Record<string, string> = {
+  tired: 'Low energy',
+  distracted: 'Distracted',
+  overran: 'Previous block overran',
+  priorities_changed: 'Priorities changed',
+  other: 'Something else',
+};
 
 const REASONS: Array<{ key: SkipReason; label: string; desc: string }> = [
   { key: 'tired', label: 'Low energy', desc: 'Short on sleep or physically tired' },
@@ -29,10 +40,11 @@ export function SkipReasonModal({
   onConfirm,
 }: SkipReasonModalProps) {
   const [selectedReason, setSelectedReason] = useState<SkipReason>('tired');
+  const [note, setNote] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onConfirm(selectedReason);
+    onConfirm(selectedReason, note.trim());
     onClose();
   };
 
@@ -60,6 +72,20 @@ export function SkipReasonModal({
               </span>
             </label>
           ))}
+        </div>
+        <div className="form-group" style={{ marginTop: '12px' }}>
+          <label className="form-label" htmlFor="skip-note">
+            What happened? <span style={{ color: 'var(--text-3)', fontWeight: 400 }}>(optional)</span>
+          </label>
+          <textarea
+            id="skip-note"
+            className="form-textarea"
+            rows={2}
+            maxLength={SKIP_NOTE_MAX}
+            placeholder="A line for your weekly review, e.g. stayed up late, so slept in"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
         </div>
         <ModalFooter
           primaryLabel="Mark skipped"

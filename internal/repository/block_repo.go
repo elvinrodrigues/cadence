@@ -40,7 +40,7 @@ func (r *BlockRepository) GetDebtCount(ctx context.Context, asOf time.Time) (int
 func (r *BlockRepository) GetDebtBlocks(ctx context.Context, asOf time.Time) ([]models.Block, error) {
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
-		       b.start_at, b.end_at, b.status, b.skip_reason,
+		       b.start_at, b.end_at, b.status, b.skip_reason, b.skip_note,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
 		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
 		FROM blocks b
@@ -62,7 +62,7 @@ func (r *BlockRepository) GetDebtBlocks(ctx context.Context, asOf time.Time) ([]
 func (r *BlockRepository) ListByRange(ctx context.Context, startUTC, endUTC time.Time) ([]models.Block, error) {
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
-		       b.start_at, b.end_at, b.status, b.skip_reason,
+		       b.start_at, b.end_at, b.status, b.skip_reason, b.skip_note,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
 		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
 		FROM blocks b
@@ -84,7 +84,7 @@ func (r *BlockRepository) ListByRange(ctx context.Context, startUTC, endUTC time
 func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block, error) {
 	query := `
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
-		       b.start_at, b.end_at, b.status, b.skip_reason,
+		       b.start_at, b.end_at, b.status, b.skip_reason, b.skip_note,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
 		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
 		FROM blocks b
@@ -95,7 +95,7 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 	var b models.Block
 	err := r.pool.QueryRow(ctx, query, id).Scan(
 		&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
-		&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
+		&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason, &b.SkipNote,
 		&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
 		&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle, &b.ActualStartAt, &b.ActualEndAt,
 	)
@@ -174,6 +174,7 @@ func (r *BlockRepository) Update(ctx context.Context, b *models.Block) error {
 	query := `
 		UPDATE blocks
 		SET title = $1, category_id = $2, status = $3, skip_reason = $4, note = $5, updated_at = $6,
+		    skip_note = CASE WHEN $11 THEN skip_note ELSE '' END,
 		    start_at = $7, end_at = $8, task_id = $9
 		WHERE id = $10
 		RETURNING updated_at
@@ -181,6 +182,7 @@ func (r *BlockRepository) Update(ctx context.Context, b *models.Block) error {
 	err = tx.QueryRow(
 		ctx, query,
 		b.Title, b.CategoryID, b.Status, b.SkipReason, b.Note, now, b.StartAt.UTC(), b.EndAt.UTC(), b.TaskID, b.ID,
+		b.Status == models.StatusSkipped,
 	).Scan(&b.UpdatedAt)
 	if err != nil {
 		if isForeignKeyViolation(err) {
@@ -196,8 +198,8 @@ func (r *BlockRepository) Update(ctx context.Context, b *models.Block) error {
 	return nil
 }
 
-// UpdateStatus sets the block's status and skip_reason.
-func (r *BlockRepository) UpdateStatus(ctx context.Context, id int64, status string, skipReason *string) (*models.Block, error) {
+// UpdateStatus sets the block's status, skip_reason and optional skip_note.
+func (r *BlockRepository) UpdateStatus(ctx context.Context, id int64, status string, skipReason *string, skipNote string) (*models.Block, error) {
 	if !models.ValidStatuses[status] {
 		return nil, fmt.Errorf("%w: %s", models.ErrInvalidStatus, status)
 	}
@@ -207,17 +209,18 @@ func (r *BlockRepository) UpdateStatus(ctx context.Context, id int64, status str
 		}
 	} else {
 		skipReason = nil
+		skipNote = ""
 	}
 
 	now := time.Now().UTC()
 	query := `
 		UPDATE blocks
-		SET status = $1, skip_reason = $2, updated_at = $3
-		WHERE id = $4 AND kind = 'planned'
+		SET status = $1, skip_reason = $2, skip_note = $3, updated_at = $4
+		WHERE id = $5 AND kind = 'planned'
 		RETURNING id
 	`
 	var updatedID int64
-	err := r.pool.QueryRow(ctx, query, status, skipReason, now, id).Scan(&updatedID)
+	err := r.pool.QueryRow(ctx, query, status, skipReason, skipNote, now, id).Scan(&updatedID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, r.notFoundOrLogged(ctx, id)
@@ -247,6 +250,7 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 		    END,
 		    status = $4,
 		    skip_reason = NULL,
+		    skip_note = '',
 		    updated_at = $3
 		WHERE id = $5 AND kind = 'planned' AND NOT (actual_start_at IS NOT NULL AND actual_end_at IS NULL) AND (
 		    $3 < (start_at - INTERVAL '24 hours') OR move_count < $6
@@ -486,7 +490,7 @@ func scanBlocks(rows pgx.Rows) ([]models.Block, error) {
 		var b models.Block
 		err := rows.Scan(
 			&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
-			&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
+			&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason, &b.SkipNote,
 			&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
 			&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle, &b.ActualStartAt, &b.ActualEndAt,
 		)

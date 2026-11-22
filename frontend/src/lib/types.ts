@@ -79,6 +79,7 @@ export interface Block {
   actual_start_at?: string | null;
   actual_end_at?: string | null;
   skip_reason: string | null;
+  skip_note?: string;
   move_count: number;
   note: string;
   template_id?: number | null;

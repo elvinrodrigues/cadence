@@ -133,7 +133,7 @@ func TestWeekSummary(t *testing.T) {
 			t.Fatalf("create: %v", err)
 		}
 		if status != "" && status != models.StatusPlanned {
-			if _, err := blocks.UpdateStatus(ctx, b.ID, status, reason); err != nil {
+			if _, err := blocks.UpdateStatus(ctx, b.ID, status, reason, ""); err != nil {
 				t.Fatalf("status: %v", err)
 			}
 		}

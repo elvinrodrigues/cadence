@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -264,5 +265,48 @@ func TestCreateIgnoresClientMoveAndTemplateFields(t *testing.T) {
 	if created.MoveCount != 0 || created.TemplateID != nil || created.TemplateDate != nil {
 		t.Errorf("expected server-owned fields reset, got moves=%d template_id=%v template_date=%v",
 			created.MoveCount, created.TemplateID, created.TemplateDate)
+	}
+}
+
+func TestBlockSkipNoteEndpoint(t *testing.T) {
+	pool, cleanup := setupBlocksTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	blockRepo := repository.NewBlockRepository(pool)
+	blockHandler := handlers.NewBlockHandler(blockRepo, repository.NewSettingsRepository(pool))
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	b := &models.Block{Title: "Reading", StartAt: now.Add(-2 * time.Hour), EndAt: now.Add(-1 * time.Hour), Status: models.StatusPlanned}
+	if err := blockRepo.Create(ctx, b); err != nil {
+		t.Fatalf("failed creating block: %v", err)
+	}
+
+	patch := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/blocks/%d/status", b.ID), bytes.NewBufferString(body))
+		req.SetPathValue("id", fmt.Sprintf("%d", b.ID))
+		rr := httptest.NewRecorder()
+		blockHandler.UpdateStatus(rr, req)
+		return rr
+	}
+
+	long := strings.Repeat("a", handlers.MaxSkipNoteLen+1)
+	if rr := patch(`{"status":"skipped","skip_reason":"other","skip_note":"` + long + `"}`); rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for too-long note, got %d", rr.Code)
+	}
+
+	rr := patch(`{"status":"skipped","skip_reason":"tired","skip_note":"  slept at 3am  "}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var got models.Block
+	if err := json.NewDecoder(rr.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.SkipNote != "slept at 3am" {
+		t.Errorf("expected trimmed note, got %q", got.SkipNote)
 	}
 }

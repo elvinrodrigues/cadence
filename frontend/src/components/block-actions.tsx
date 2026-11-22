@@ -103,9 +103,9 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
                 <SkipReasonModal
                   block={b}
                   onClose={closeModal}
-                  onConfirm={async (reason) => {
+                  onConfirm={async (reason, note) => {
                     try {
-                      await api.updateStatus(b.id, 'skipped', reason);
+                      await api.updateStatus(b.id, 'skipped', reason, note);
                       showToast(
                         'Block dropped and marked skipped',
                         'info'
@@ -206,9 +206,9 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
               <SkipReasonModal
                 block={block}
                 onClose={closeModal}
-                onConfirm={async (reason) => {
+                onConfirm={async (reason, note) => {
                   try {
-                    await api.updateStatus(block.id, 'skipped', reason);
+                    await api.updateStatus(block.id, 'skipped', reason, note);
                     showToast('Marked as skipped', 'info');
                     await refreshAll();
                     promptFollowUpIfPast(block);
@@ -255,9 +255,9 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
                     <SkipReasonModal
                       block={block}
                       onClose={closeModal}
-                      onConfirm={async (reason) => {
+                      onConfirm={async (reason, note) => {
                         try {
-                          await api.updateStatus(block.id, 'skipped', reason);
+                          await api.updateStatus(block.id, 'skipped', reason, note);
                           showToast(
                             'Block dropped and marked skipped',
                             'info'
@@ -325,9 +325,9 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
                     <SkipReasonModal
                       block={block}
                       onClose={closeModal}
-                      onConfirm={async (reason) => {
+                      onConfirm={async (reason, note) => {
                         try {
-                          await api.updateStatus(block.id, 'skipped', reason);
+                          await api.updateStatus(block.id, 'skipped', reason, note);
                           showToast('Block marked as skipped', 'info');
                           await refreshAll();
                           promptFollowUpIfPast(block);

@@ -3,9 +3,12 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"cadence/internal/models"
 	"cadence/internal/repository"
@@ -132,7 +135,11 @@ func (h *BlockHandler) Create(w http.ResponseWriter, r *http.Request) {
 type statusUpdateRequest struct {
 	Status     string  `json:"status"`
 	SkipReason *string `json:"skip_reason"`
+	SkipNote   string  `json:"skip_note"`
 }
+
+// MaxSkipNoteLen caps the optional skip note (matches the database check).
+const MaxSkipNoteLen = 500
 
 // UpdateStatus handles PATCH /api/blocks/{id}/status.
 func (h *BlockHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +156,13 @@ func (h *BlockHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	block, err := h.repo.UpdateStatus(r.Context(), id, req.Status, req.SkipReason)
+	note := strings.TrimSpace(req.SkipNote)
+	if utf8.RuneCountInString(note) > MaxSkipNoteLen {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("skip note must be at most %d characters", MaxSkipNoteLen)})
+		return
+	}
+
+	block, err := h.repo.UpdateStatus(r.Context(), id, req.Status, req.SkipReason, note)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})

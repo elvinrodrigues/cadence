@@ -581,3 +581,42 @@ func TestUpdateRejectsTimeChange(t *testing.T) {
 		t.Errorf("expected ErrNotFound for missing block, got %v", err)
 	}
 }
+
+func TestSkipNoteStoredAndClearedOnUndo(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := repository.NewBlockRepository(pool)
+	now := time.Now().UTC()
+
+	b := &models.Block{
+		Title:   "Gym",
+		StartAt: now.Add(-2 * time.Hour),
+		EndAt:   now.Add(-1 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := repo.Create(ctx, b); err != nil {
+		t.Fatalf("failed creating block: %v", err)
+	}
+
+	reason := models.SkipReasonOther
+	got, err := repo.UpdateStatus(ctx, b.ID, models.StatusSkipped, &reason, "Friend's birthday dinner")
+	if err != nil {
+		t.Fatalf("skip failed: %v", err)
+	}
+	if got.SkipNote != "Friend's birthday dinner" {
+		t.Errorf("expected skip note to be stored, got %q", got.SkipNote)
+	}
+
+	got, err = repo.UpdateStatus(ctx, b.ID, models.StatusPlanned, nil, "ignored")
+	if err != nil {
+		t.Fatalf("undo failed: %v", err)
+	}
+	if got.SkipNote != "" || got.SkipReason != nil {
+		t.Errorf("expected skip reason and note cleared on undo, got %v %q", got.SkipReason, got.SkipNote)
+	}
+}

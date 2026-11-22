@@ -81,6 +81,7 @@ type Block struct {
 	ActualStartAt   *time.Time `json:"actual_start_at"`
 	ActualEndAt     *time.Time `json:"actual_end_at"`
 	SkipReason      *string    `json:"skip_reason"`
+	SkipNote        string     `json:"skip_note"`
 	MoveCount       int        `json:"move_count"`
 	Note            string     `json:"note"`
 	TemplateID      *int64     `json:"template_id"`

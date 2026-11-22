@@ -150,11 +150,12 @@ export const api = {
   updateStatus: (
     id: number,
     status: BlockStatus,
-    skipReason: string | null = null
+    skipReason: string | null = null,
+    skipNote = ''
   ) =>
     apiRequest<Block>(`/api/blocks/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status, skip_reason: skipReason }),
+      body: JSON.stringify({ status, skip_reason: skipReason, skip_note: skipNote }),
     }),
   moveBlock: (id: number, startAt: string, endAt: string) =>
     apiRequest<Block>(`/api/blocks/${id}/move`, {

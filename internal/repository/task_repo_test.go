@@ -159,16 +159,16 @@ func TestTaskBlocksAggregatesAndDelete(t *testing.T) {
 		return &b
 	}
 	done := mk(models.Block{Title: "Session 1", StartAt: now.Add(-5 * time.Hour), EndAt: now.Add(-4 * time.Hour)})
-	if _, err := blocks.UpdateStatus(ctx, done.ID, models.StatusDone, nil); err != nil {
+	if _, err := blocks.UpdateStatus(ctx, done.ID, models.StatusDone, nil, ""); err != nil {
 		t.Fatalf("mark done: %v", err)
 	}
 	partial := mk(models.Block{Title: "Session 2", StartAt: now.Add(-3 * time.Hour), EndAt: now.Add(-1 * time.Hour)})
-	if _, err := blocks.UpdateStatus(ctx, partial.ID, models.StatusPartial, nil); err != nil {
+	if _, err := blocks.UpdateStatus(ctx, partial.ID, models.StatusPartial, nil, ""); err != nil {
 		t.Fatalf("mark partial: %v", err)
 	}
 	next := mk(models.Block{Title: "Session 3", StartAt: now.Add(2 * time.Hour), EndAt: now.Add(3*time.Hour + 30*time.Minute)})
 	skipped := mk(models.Block{Title: "Session 4", StartAt: now.Add(26 * time.Hour), EndAt: now.Add(27 * time.Hour)})
-	if _, err := blocks.UpdateStatus(ctx, skipped.ID, models.StatusSkipped, strPtr(models.SkipReasonTired)); err != nil {
+	if _, err := blocks.UpdateStatus(ctx, skipped.ID, models.StatusSkipped, strPtr(models.SkipReasonTired), ""); err != nil {
 		t.Fatalf("skip: %v", err)
 	}
 

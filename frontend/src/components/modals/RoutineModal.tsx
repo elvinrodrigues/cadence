@@ -345,8 +345,8 @@ export function RoutineModal({
           <SkipReasonModal
             block={block}
             onClose={() => setSubModal(null)}
-            onConfirm={async (reason) => {
-              await api.updateStatus(block.id, 'skipped', reason);
+            onConfirm={async (reason, note) => {
+              await api.updateStatus(block.id, 'skipped', reason, note);
               showToast('Block marked skipped', 'info');
               setSubModal(null);
               await Promise.all([refreshDebt(), loadData()]);

@@ -99,7 +99,7 @@ func TestApplyTemplatesIdempotencyAndFutureOnly(t *testing.T) {
 	// 4. Test Template Deletion:
 	// Mark Sunday block as done
 	sunBlock := weekBlocks[1]
-	_, err = blockRepo.UpdateStatus(ctx, sunBlock.ID, models.StatusDone, nil)
+	_, err = blockRepo.UpdateStatus(ctx, sunBlock.ID, models.StatusDone, nil, "")
 	if err != nil {
 		t.Fatalf("failed to mark sunBlock done: %v", err)
 	}

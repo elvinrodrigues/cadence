@@ -180,7 +180,7 @@ func TestLoggedBlockRules(t *testing.T) {
 	}
 
 	// Status changes and moves are planned-only.
-	if _, err := repo.UpdateStatus(ctx, b.ID, models.StatusSkipped, strPtr(models.SkipReasonTired)); !errors.Is(err, models.ErrLoggedBlock) {
+	if _, err := repo.UpdateStatus(ctx, b.ID, models.StatusSkipped, strPtr(models.SkipReasonTired), ""); !errors.Is(err, models.ErrLoggedBlock) {
 		t.Errorf("expected ErrLoggedBlock from UpdateStatus, got %v", err)
 	}
 	if _, err := repo.Move(ctx, b.ID, now.Add(time.Hour), now.Add(2*time.Hour)); !errors.Is(err, models.ErrLoggedBlock) {

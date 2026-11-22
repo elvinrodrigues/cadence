@@ -602,8 +602,8 @@ function TodayViewReady({
               <SkipReasonModal
                 block={block}
                 onClose={closeModal}
-                onConfirm={async (reason) => {
-                  await api.updateStatus(block.id, 'skipped', reason);
+                onConfirm={async (reason, note) => {
+                  await api.updateStatus(block.id, 'skipped', reason, note);
                   showToast('Block resolved', 'success');
                   await reopen();
                   if (Date.parse(block.start_at) < Date.now()) {
