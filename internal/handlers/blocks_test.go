@@ -185,6 +185,11 @@ func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
 		t.Fatalf("failed creating near block: %v", err)
 	}
 
+	// Age it past the delete grace window so the 24h rule applies.
+	if _, err := pool.Exec(ctx, `UPDATE blocks SET created_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, nearBlock.ID); err != nil {
+		t.Fatalf("failed ageing block: %v", err)
+	}
+
 	// Try deleting it via DELETE /api/blocks/{id} -> Expect 409 Conflict
 	reqNear := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", nearBlock.ID), nil)
 	reqNear.SetPathValue("id", fmt.Sprintf("%d", nearBlock.ID))

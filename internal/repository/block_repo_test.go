@@ -411,6 +411,7 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	if err := repo.Create(ctx, pastBlock); err != nil {
 		t.Fatalf("failed creating past block: %v", err)
 	}
+	ageBlock(t, pool, pastBlock.ID)
 	err := repo.Delete(ctx, pastBlock.ID)
 	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
 		t.Errorf("expected ErrCannotDeleteNearOrPastBlock for past block, got: %v", err)
@@ -426,6 +427,7 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	if err := repo.Create(ctx, nearBlock); err != nil {
 		t.Fatalf("failed creating near block: %v", err)
 	}
+	ageBlock(t, pool, nearBlock.ID)
 	err = repo.Delete(ctx, nearBlock.ID)
 	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
 		t.Errorf("expected ErrCannotDeleteNearOrPastBlock for imminent block, got: %v", err)
@@ -441,6 +443,7 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	if err := repo.Create(ctx, boundaryBlock); err != nil {
 		t.Fatalf("failed creating boundary block: %v", err)
 	}
+	ageBlock(t, pool, boundaryBlock.ID)
 	err = repo.Delete(ctx, boundaryBlock.ID)
 	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
 		t.Errorf("expected ErrCannotDeleteNearOrPastBlock at 24h boundary, got: %v", err)
@@ -464,6 +467,59 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	_, err = repo.GetByID(ctx, futureBlock.ID)
 	if !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("expected ErrNotFound for deleted future block, got: %v", err)
+	}
+}
+
+// ageBlock moves a block's created_at past the delete grace window.
+func ageBlock(t *testing.T, pool *pgxpool.Pool, id int64) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(),
+		`UPDATE blocks SET created_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, id); err != nil {
+		t.Fatalf("failed ageing block: %v", err)
+	}
+}
+
+func TestBlockDeleteGraceWindow(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := repository.NewBlockRepository(pool)
+	now := time.Now().UTC()
+
+	// A past block created moments ago (a mistake) can be deleted.
+	mistake := &models.Block{
+		Title:   "Wrong day",
+		StartAt: now.Add(-2 * time.Hour),
+		EndAt:   now.Add(-1 * time.Hour),
+		Status:  models.StatusPlanned,
+	}
+	if err := repo.Create(ctx, mistake); err != nil {
+		t.Fatalf("failed creating block: %v", err)
+	}
+	if err := repo.Delete(ctx, mistake.ID); err != nil {
+		t.Fatalf("expected freshly created block to be deletable, got: %v", err)
+	}
+
+	// A template block gets no grace window, even when just created.
+	var tplID int64
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO block_templates (title, weekdays, start_time, end_time) VALUES ('Routine', '{1,2,3,4,5,6,7}', '09:00', '10:00') RETURNING id`,
+	).Scan(&tplID); err != nil {
+		t.Fatalf("failed creating template: %v", err)
+	}
+	var templated int64
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO blocks (title, start_at, end_at, template_id, template_date) VALUES ('Routine', $1, $2, $3, $4::date) RETURNING id`,
+		now.Add(1*time.Hour), now.Add(2*time.Hour), tplID, now.Format("2006-01-02"),
+	).Scan(&templated); err != nil {
+		t.Fatalf("failed creating template block: %v", err)
+	}
+	if err := repo.Delete(ctx, templated); !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
+		t.Errorf("expected template block to stay protected, got: %v", err)
 	}
 }
 

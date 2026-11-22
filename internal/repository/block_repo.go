@@ -288,8 +288,13 @@ func (r *BlockRepository) Move(ctx context.Context, id int64, newStart, newEnd t
 	return r.GetByID(ctx, id)
 }
 
+// DeleteGraceWindow is how long after creating a block by hand it can still be deleted
+// regardless of its start time, so mistakes can be removed.
+const DeleteGraceWindow = 15 * time.Minute
+
 // Delete removes a block by ID and inserts a tombstone in template_skips in ONE atomic transaction.
-// A block whose start_at is within 24h from now or already in the past cannot be hard-deleted.
+// A block whose start_at is within 24h from now or already in the past cannot be hard-deleted,
+// unless it was created by hand within DeleteGraceWindow.
 func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	now := time.Now().UTC()
 
@@ -299,18 +304,18 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	}
 	defer tx.Rollback(ctx)
 
-	var startAt time.Time
+	var startAt, createdAt time.Time
 	var templateID *int64
 	var templateDate *string
 
 	queryCheck := `
-		SELECT start_at, template_id, template_date::text, kind
+		SELECT start_at, created_at, template_id, template_date::text, kind
 		FROM blocks
 		WHERE id = $1
 		FOR UPDATE
 	`
 	var kind string
-	err = tx.QueryRow(ctx, queryCheck, id).Scan(&startAt, &templateID, &templateDate, &kind)
+	err = tx.QueryRow(ctx, queryCheck, id).Scan(&startAt, &createdAt, &templateID, &templateDate, &kind)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -321,8 +326,11 @@ func (r *BlockRepository) Delete(ctx context.Context, id int64) error {
 	// 24-hour boundary rule:
 	// A block whose start_at is within 24h from now or already in the past cannot be hard-deleted.
 	// Logged blocks are records, not plans, so they can always be removed.
+	// Blocks created by hand moments ago are treated as mistakes and can be removed too;
+	// template blocks are created automatically, so they get no grace window.
 	cutoff := now.Add(24 * time.Hour)
-	if kind == models.KindPlanned && !startAt.After(cutoff) {
+	justCreated := templateID == nil && now.Sub(createdAt) <= DeleteGraceWindow
+	if kind == models.KindPlanned && !startAt.After(cutoff) && !justCreated {
 		return models.ErrCannotDeleteNearOrPastBlock
 	}
 
