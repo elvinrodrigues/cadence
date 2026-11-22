@@ -1,0 +1,123 @@
+package repository_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"cadence/internal/models"
+	"cadence/internal/notify"
+	"cadence/internal/repository"
+)
+
+func TestPushRepository(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+	ctx := context.Background()
+	repo := repository.NewPushRepository(pool)
+
+	sub := repository.PushSubscription{Endpoint: "https://fcm.googleapis.com/fcm/send/abc", P256dh: "key1", Auth: "auth1"}
+	if err := repo.Subscribe(ctx, sub, "test-agent"); err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	sub.P256dh = "key2"
+	if err := repo.Subscribe(ctx, sub, "test-agent"); err != nil {
+		t.Fatalf("re-subscribe: %v", err)
+	}
+	subs, err := repo.Subscriptions(ctx)
+	if err != nil || len(subs) != 1 || subs[0].P256dh != "key2" {
+		t.Fatalf("expected one updated subscription, got %+v err=%v", subs, err)
+	}
+
+	// Claim is idempotent per key.
+	first, _ := repo.Claim(ctx, "start:1:100")
+	second, _ := repo.Claim(ctx, "start:1:100")
+	if !first || second {
+		t.Errorf("claim first=%v second=%v, want true then false", first, second)
+	}
+
+	// Repeated failures remove the subscription.
+	for i := 0; i < 4; i++ {
+		_ = repo.MarkFailed(ctx, subs[0].ID, 5)
+	}
+	if left, _ := repo.Subscriptions(ctx); len(left) != 1 {
+		t.Fatalf("subscription removed too early")
+	}
+	_ = repo.MarkFailed(ctx, subs[0].ID, 5)
+	if left, _ := repo.Subscriptions(ctx); len(left) != 0 {
+		t.Errorf("subscription should be removed after 5 failures")
+	}
+
+	if err := repo.Unsubscribe(ctx, "https://nope.example/x"); err != nil {
+		t.Errorf("unsubscribing an unknown endpoint should be a no-op: %v", err)
+	}
+}
+
+func TestVAPIDKeysAreStable(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+	ctx := context.Background()
+	repo := repository.NewPushRepository(pool)
+
+	k1, err := notify.LoadOrCreateKeys(ctx, repo)
+	if err != nil || k1.Public == "" || k1.Private == "" {
+		t.Fatalf("create keys: %+v err=%v", k1, err)
+	}
+	k2, err := notify.LoadOrCreateKeys(ctx, repo)
+	if err != nil || k2 != k1 {
+		t.Errorf("keys changed between loads: %v", err)
+	}
+}
+
+func TestReminderInputs(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+	ctx := context.Background()
+	repo := repository.NewPushRepository(pool)
+	blocks := repository.NewBlockRepository(pool)
+	tasks := repository.NewTaskRepository(pool)
+	now := time.Now().UTC().Truncate(time.Minute)
+
+	soon := &models.Block{Title: "Soon", StartAt: now.Add(3 * time.Minute), EndAt: now.Add(63 * time.Minute)}
+	ending := &models.Block{Title: "Ending", StartAt: now.Add(-60 * time.Minute), EndAt: now.Add(-2 * time.Minute)}
+	far := &models.Block{Title: "Far", StartAt: now.Add(5 * time.Hour), EndAt: now.Add(6 * time.Hour)}
+	logged := &models.Block{Title: "Logged", Kind: models.KindLogged, StartAt: now.Add(-50 * time.Minute), EndAt: now.Add(-5 * time.Minute)}
+	for _, b := range []*models.Block{soon, ending, far, logged} {
+		if err := b.Validate(); err != nil {
+			t.Fatalf("validate: %v", err)
+		}
+		if err := blocks.Create(ctx, b); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+	got, err := repo.PlannedBlocksAround(ctx, now.Add(-15*time.Minute), now.Add(5*time.Minute))
+	if err != nil {
+		t.Fatalf("around: %v", err)
+	}
+	titles := map[string]bool{}
+	for _, b := range got {
+		titles[b.Title] = true
+	}
+	if !titles["Soon"] || !titles["Ending"] || titles["Far"] || titles["Logged"] {
+		t.Errorf("unexpected reminder blocks: %v", titles)
+	}
+
+	today := "2026-11-23"
+	for _, tk := range []models.Task{{Title: "due", DueDate: dateStr(today)}, {Title: "late", DueDate: dateStr("2026-11-20")}, {Title: "later", DueDate: dateStr("2026-12-01")}} {
+		newTask(t, tasks, tk)
+	}
+	start, _ := time.Parse(time.RFC3339, "2026-11-22T18:30:00Z")
+	_, _, _, due, overdue, err := repo.DayFacts(ctx, today, start, start.Add(24*time.Hour))
+	if err != nil || due != 1 || overdue != 1 {
+		t.Errorf("due=%d overdue=%d err=%v, want 1 and 1", due, overdue, err)
+	}
+}

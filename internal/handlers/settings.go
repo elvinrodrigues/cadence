@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,12 @@ func (h *SettingsHandler) GetAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, settings)
+}
+
+var knownSettings = map[string]bool{
+	"target_wake": true, "target_bedtime": true, "close_day_time": true,
+	"notify_block_start": true, "notify_block_end": true, "notify_morning": true, "notify_close_day": true,
+	"notify_lead_min": true, "quiet_start": true, "quiet_end": true,
 }
 
 func isValidTimeFormat(val string) bool {
@@ -51,6 +58,38 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	current, err := h.repo.GetAll(r.Context())
 	if err != nil {
 		current = make(map[string]string)
+	}
+
+	// Only known settings can be written.
+	for key := range body {
+		if !knownSettings[key] {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown setting %q", key)})
+			return
+		}
+	}
+	for _, key := range []string{"notify_block_start", "notify_block_end", "notify_morning", "notify_close_day"} {
+		if val, exists := body[key]; exists && val != "true" && val != "false" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("%s must be true or false", key)})
+			return
+		}
+	}
+	if val, exists := body["notify_lead_min"]; exists {
+		n, err := strconv.Atoi(strings.TrimSpace(val))
+		if err != nil || n < 0 || n > 60 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "notify_lead_min must be a whole number from 0 to 60"})
+			return
+		}
+		body["notify_lead_min"] = strconv.Itoa(n)
+	}
+	for _, key := range []string{"quiet_start", "quiet_end"} {
+		if val, exists := body[key]; exists {
+			val = strings.TrimSpace(val)
+			if val != "" && !isValidTimeFormat(val) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid format for %s: expected HH:MM or empty", key)})
+				return
+			}
+			body[key] = val
+		}
 	}
 
 	timeKeys := []string{"target_wake", "target_bedtime", "close_day_time"}

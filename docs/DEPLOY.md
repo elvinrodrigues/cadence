@@ -31,7 +31,7 @@ No Docker Compose and no registry: the image is built on your machine and copied
 
 **Layout on the VPS (`~/cadence`, mode 700):**
 - `db.env` — `POSTGRES_PASSWORD=...` (random, generated on the VPS)
-- `app.env` — `APP_ENV=production`, `PORT=8080`, `DATABASE_URL=postgres://cadence:<pw>@cadence-db:5432/cadence?sslmode=disable`, `AUTH_PASSWORD_HASH=<hash>` (no quotes in env files), `TRUSTED_PROXY=true`, `TRUSTED_PROXY_HOPS=1`
+- `app.env` — `APP_ENV=production`, `PORT=8080`, `DATABASE_URL=postgres://cadence:<pw>@cadence-db:5432/cadence?sslmode=disable`, `AUTH_PASSWORD_HASH=<hash>` (no quotes in env files), `TRUSTED_PROXY=true`, `TRUSTED_PROXY_HOPS=1`, `PUBLIC_URL=https://cadence.elvinrodrigues.dev` (sender address for push reminders)
 - `run.sh`, `backup.sh` — copied from `deploy/vps/` on every deploy
 - `backups/` — nightly dumps, newest 14 kept
 
@@ -76,6 +76,7 @@ The repo contains `render.yaml`, so Render can create the service for you:
 3. It asks for the two secrets:
    - `AUTH_PASSWORD_HASH`: your bcrypt hash (**no quotes** in Render's UI)
    - `DATABASE_URL`: the direct Neon connection string
+   - `PUBLIC_URL`: your app's https address (used as the sender for push reminders)
 4. Apply. The first build takes a few minutes; the app is then at `https://<service-name>.onrender.com`.
 
 To set it up by hand instead: New → Web Service → this repo → Docker runtime, Singapore, Free, health check path `/healthz`, and the same five environment variables.

@@ -19,6 +19,7 @@ func New(
 	sleepH *handlers.SleepHandler,
 	reviewH *handlers.ReviewHandler,
 	taskH *handlers.TaskHandler,
+	pushH *handlers.PushHandler,
 	sessionRepo *repository.SessionRepository,
 	webDir string,
 ) http.Handler {
@@ -71,6 +72,13 @@ func New(
 	mux.HandleFunc("PATCH /api/tasks/{id}/status", taskH.SetStatus)
 	mux.HandleFunc("PUT /api/tasks/{id}/focus", taskH.SetFocus)
 	mux.HandleFunc("DELETE /api/tasks/{id}", taskH.Delete)
+
+	// Reminder (Web Push) endpoints
+	mux.HandleFunc("GET /api/push/key", pushH.Key)
+	mux.HandleFunc("GET /api/push/status", pushH.Status)
+	mux.HandleFunc("POST /api/push/subscriptions", pushH.Subscribe)
+	mux.HandleFunc("DELETE /api/push/subscriptions", pushH.Unsubscribe)
+	mux.HandleFunc("POST /api/push/test", pushH.Test)
 
 	// Block endpoints
 	mux.HandleFunc("GET /api/blocks", blockH.List)

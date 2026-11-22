@@ -13,6 +13,7 @@ import (
 	"cadence/internal/config"
 	"cadence/internal/database"
 	"cadence/internal/handlers"
+	"cadence/internal/notify"
 	"cadence/internal/repository"
 	"cadence/internal/router"
 )
@@ -51,6 +52,22 @@ func main() {
 	sleepRepo := repository.NewSleepRepository(pool)
 	reviewRepo := repository.NewReviewRepository(pool)
 	taskRepo := repository.NewTaskRepository(pool)
+	pushRepo := repository.NewPushRepository(pool)
+
+	// Reminders: VAPID keys are generated once and stored in the database.
+	vapidKeys, err := notify.LoadOrCreateKeys(ctx, pushRepo)
+	if err != nil {
+		log.Fatalf("Push key setup error: %v", err)
+	}
+	scheduler := &notify.Scheduler{
+		Store:    pushRepo,
+		Settings: settingsRepo,
+		Pusher: notify.WebPusher{
+			Keys:       vapidKeys,
+			Subscriber: cfg.PublicURL,
+			Client:     &http.Client{Timeout: 15 * time.Second},
+		},
+	}
 
 	// Rate limiter for login
 	loginLimiter := handlers.NewIPRateLimiter(cfg.RateLimitLoginMax, cfg.RateLimitLoginWindow)
@@ -65,6 +82,7 @@ func main() {
 	sleepHandler := handlers.NewSleepHandler(sleepRepo, settingsRepo)
 	reviewHandler := handlers.NewReviewHandler(reviewRepo)
 	taskHandler := handlers.NewTaskHandler(taskRepo)
+	pushHandler := handlers.NewPushHandler(pushRepo, scheduler, vapidKeys.Public)
 
 	// Web directory
 	webDir := os.Getenv("WEB_DIR")
@@ -80,7 +98,7 @@ func main() {
 	appHandler := router.New(
 		cfg, authHandler, categoryHandler, blockHandler,
 		templateHandler, settingsHandler, habitHandler,
-		sleepHandler, reviewHandler, taskHandler, sessionRepo, webDir,
+		sleepHandler, reviewHandler, taskHandler, pushHandler, sessionRepo, webDir,
 	)
 
 	server := &http.Server{
@@ -95,6 +113,10 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
+	schedCtx, stopScheduler := context.WithCancel(context.Background())
+	defer stopScheduler()
+	go scheduler.Run(schedCtx)
+
 	go func() {
 		log.Printf("Cadence server listening on :%s (env: %s)", cfg.Port, cfg.AppEnv)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -104,6 +126,7 @@ func main() {
 
 	<-stop
 	log.Println("Shutting down gracefully...")
+	stopScheduler()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()

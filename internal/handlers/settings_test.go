@@ -155,3 +155,38 @@ func TestUpdateSettingsValidation(t *testing.T) {
 		t.Errorf("settings not updated correctly: %+v", res)
 	}
 }
+
+func TestUpdateReminderSettingsValidation(t *testing.T) {
+	pool, cleanup := setupSettingsTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	handler := handlers.NewSettingsHandler(repository.NewSettingsRepository(pool))
+	put := func(payload string) int {
+		req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader([]byte(payload)))
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		handler.Update(rr, req)
+		return rr.Code
+	}
+
+	cases := []struct {
+		payload string
+		want    int
+	}{
+		{`{"notify_block_start": "false", "notify_lead_min": "10", "quiet_start": "23:00", "quiet_end": "07:00"}`, http.StatusOK},
+		{`{"quiet_start": ""}`, http.StatusOK},
+		{`{"notify_block_end": "yes"}`, http.StatusBadRequest},
+		{`{"notify_lead_min": "90"}`, http.StatusBadRequest},
+		{`{"notify_lead_min": "five"}`, http.StatusBadRequest},
+		{`{"quiet_end": "7am"}`, http.StatusBadRequest},
+		{`{"made_up_key": "x"}`, http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		if got := put(tc.payload); got != tc.want {
+			t.Errorf("PUT %s = %d, want %d", tc.payload, got, tc.want)
+		}
+	}
+}

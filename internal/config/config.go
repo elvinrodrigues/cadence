@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -21,6 +22,7 @@ type Config struct {
 	TrustedProxy         bool
 	ClientIPHeader       string
 	TrustedProxyHops     int
+	PublicURL            string
 }
 
 func Load() (*Config, error) {
@@ -39,6 +41,7 @@ func Load() (*Config, error) {
 		TrustedProxy:         getEnvBool("TRUSTED_PROXY", false),
 		ClientIPHeader:       getEnv("CLIENT_IP_HEADER", ""),
 		TrustedProxyHops:     hops,
+		PublicURL:            strings.TrimRight(getEnv("PUBLIC_URL", "https://localhost"), "/"),
 	}
 
 	if cfg.AuthPasswordHash == "" {

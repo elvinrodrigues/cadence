@@ -1,0 +1,215 @@
+package notify
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"time"
+
+	webpush "github.com/SherClockHolmes/webpush-go"
+
+	"cadence/internal/models"
+	"cadence/internal/repository"
+	"cadence/internal/timezone"
+)
+
+const (
+	secretVAPIDPrivate = "vapid_private_key"
+	secretVAPIDPublic  = "vapid_public_key"
+	maxFailures        = 5
+)
+
+// Store is the database access the scheduler needs (implemented by repository.PushRepository).
+type Store interface {
+	Subscriptions(ctx context.Context) ([]repository.PushSubscription, error)
+	MarkDelivered(ctx context.Context, id int64) error
+	MarkFailed(ctx context.Context, id int64, maxFailures int) error
+	DeleteByID(ctx context.Context, id int64) error
+	Claim(ctx context.Context, key string) (bool, error)
+	PruneLog(ctx context.Context, olderThan time.Duration) error
+	PlannedBlocksAround(ctx context.Context, from, to time.Time) ([]models.Block, error)
+	DayFacts(ctx context.Context, date string, dayStart, dayEnd time.Time) (hasSleep, hasReview bool, unresolved, due, overdue int, err error)
+}
+
+// Settings returns the current settings map.
+type Settings interface {
+	GetAll(ctx context.Context) (map[string]string, error)
+}
+
+// Pusher delivers one encrypted message to one subscription and returns the push service's status code.
+type Pusher interface {
+	Push(ctx context.Context, sub repository.PushSubscription, payload []byte, ttl time.Duration) (int, error)
+}
+
+// Keys holds the VAPID key pair used to sign push requests.
+type Keys struct {
+	Public, Private string
+}
+
+// LoadOrCreateKeys returns the VAPID key pair, generating and storing it on first use.
+func LoadOrCreateKeys(ctx context.Context, repo *repository.PushRepository) (Keys, error) {
+	pub, okPub, err := repo.Secret(ctx, secretVAPIDPublic)
+	if err != nil {
+		return Keys{}, err
+	}
+	priv, okPriv, err := repo.Secret(ctx, secretVAPIDPrivate)
+	if err != nil {
+		return Keys{}, err
+	}
+	if okPub && okPriv {
+		return Keys{Public: pub, Private: priv}, nil
+	}
+	newPriv, newPub, err := webpush.GenerateVAPIDKeys()
+	if err != nil {
+		return Keys{}, err
+	}
+	// Store the private key first; whichever process wins the insert defines the pair.
+	priv, err = repo.SetSecretIfAbsent(ctx, secretVAPIDPrivate, newPriv)
+	if err != nil {
+		return Keys{}, err
+	}
+	if priv != newPriv {
+		// Another process created the pair concurrently; read its public key.
+		pub, _, err = repo.Secret(ctx, secretVAPIDPublic)
+		return Keys{Public: pub, Private: priv}, err
+	}
+	pub, err = repo.SetSecretIfAbsent(ctx, secretVAPIDPublic, newPub)
+	return Keys{Public: pub, Private: priv}, err
+}
+
+// WebPusher sends through the real Web Push protocol.
+type WebPusher struct {
+	Keys       Keys
+	Subscriber string // https URL of the app (VAPID "sub" claim)
+	Client     *http.Client
+}
+
+func (w WebPusher) Push(ctx context.Context, sub repository.PushSubscription, payload []byte, ttl time.Duration) (int, error) {
+	resp, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
+		Endpoint: sub.Endpoint,
+		Keys:     webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth},
+	}, &webpush.Options{
+		HTTPClient:      w.Client,
+		Subscriber:      w.Subscriber,
+		VAPIDPublicKey:  w.Keys.Public,
+		VAPIDPrivateKey: w.Keys.Private,
+		TTL:             int(ttl.Seconds()),
+		Urgency:         webpush.UrgencyHigh,
+	})
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
+// Scheduler checks once a minute which reminders are due and sends each one once.
+type Scheduler struct {
+	Store    Store
+	Settings Settings
+	Pusher   Pusher
+	Now      func() time.Time
+}
+
+func (s *Scheduler) Run(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	lastPrune := time.Time{}
+	for {
+		now := s.now()
+		if err := s.Tick(ctx, now); err != nil {
+			log.Printf("reminders: %v", err)
+		}
+		if now.Sub(lastPrune) > 24*time.Hour {
+			if err := s.Store.PruneLog(ctx, 30*24*time.Hour); err != nil {
+				log.Printf("reminders: prune: %v", err)
+			}
+			lastPrune = now
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *Scheduler) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now().UTC()
+}
+
+// Tick evaluates and sends reminders for one moment in time.
+func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
+	subs, err := s.Store.Subscriptions(ctx)
+	if err != nil {
+		return err
+	}
+	if len(subs) == 0 {
+		return nil
+	}
+	settings, err := s.Settings.GetAll(ctx)
+	if err != nil {
+		return err
+	}
+	prefs := ParsePrefs(settings)
+
+	blocks, err := s.Store.PlannedBlocksAround(ctx, now.Add(-endGrace), now.Add(prefs.Lead))
+	if err != nil {
+		return err
+	}
+	today := timezone.FormatInKolkata(now, "2006-01-02")
+	dayStart, dayEnd, err := timezone.DayBoundsKolkata(today)
+	if err != nil {
+		return err
+	}
+	hasSleep, hasReview, unresolved, due, overdue, err := s.Store.DayFacts(ctx, today, dayStart, dayEnd)
+	if err != nil {
+		return err
+	}
+
+	for _, n := range Due(Snapshot{
+		Now: now, Settings: settings, Blocks: blocks,
+		HasSleepLog: hasSleep, HasReview: hasReview, UnresolvedToday: unresolved,
+		TasksDueToday: due, TasksOverdue: overdue,
+	}) {
+		fresh, err := s.Store.Claim(ctx, n.Key)
+		if err != nil {
+			return err
+		}
+		if !fresh {
+			continue
+		}
+		s.Send(ctx, subs, n)
+	}
+	return nil
+}
+
+// Send delivers one notification to every subscription, cleaning up dead ones.
+// It returns how many deliveries succeeded.
+func (s *Scheduler) Send(ctx context.Context, subs []repository.PushSubscription, n Notification) int {
+	payload, err := json.Marshal(n)
+	if err != nil {
+		log.Printf("reminders: encode %s: %v", n.Key, err)
+		return 0
+	}
+	sent := 0
+	for _, sub := range subs {
+		code, err := s.Pusher.Push(ctx, sub, payload, 30*time.Minute)
+		switch {
+		case err == nil && code >= 200 && code < 300:
+			sent++
+			_ = s.Store.MarkDelivered(ctx, sub.ID)
+		case code == http.StatusNotFound || code == http.StatusGone:
+			// The browser unsubscribed or the subscription expired.
+			_ = s.Store.DeleteByID(ctx, sub.ID)
+		default:
+			log.Printf("reminders: push %s to subscription %d failed: status=%d err=%v", n.Key, sub.ID, code, err)
+			_ = s.Store.MarkFailed(ctx, sub.ID, maxFailures)
+		}
+	}
+	return sent
+}
