@@ -18,6 +18,8 @@ func TestStaticSite(t *testing.T) {
 		"week.txt":          "week-route-data",
 		"404.html":          "<html>Custom 404</html>",
 		"_next/static/a.js": "console.log('asset');",
+		"sw.js":             "self.addEventListener('fetch', () => {});",
+		"manifest.json":     "{}",
 	}
 
 	for relPath, content := range files {
@@ -116,6 +118,19 @@ func TestStaticSite(t *testing.T) {
 	}
 	if rec.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
 		t.Errorf("expected immutable cache header for /_next/static/a.js, got %s", rec.Header().Get("Cache-Control"))
+	}
+
+	// 8. service worker and manifest must always revalidate
+	for _, p := range []string{"/sw.js", "/manifest.json"} {
+		req = httptest.NewRequest(http.MethodGet, p, nil)
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("expected 200 for %s, got %d", p, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("expected no-cache for %s, got %q", p, got)
+		}
 	}
 }
 

@@ -1,11 +1,21 @@
 {
-  "name": "Cadence Planner",
+  "id": "/",
+  "name": "Cadence",
   "short_name": "Cadence",
-  "description": "Personal Planner & Daily Accountability Tracker",
+  "description": "Personal planner and daily accountability tracker",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#121212",
   "theme_color": "#121212",
-  "orientation": "portrait",
-  "icons": []
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Week", "url": "/week", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Upcoming", "url": "/upcoming", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
 }

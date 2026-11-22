@@ -205,6 +205,14 @@ export function AppShell({ children }: AppShellProps) {
   );
   const redirectingRef = useRef(false);
 
+  // Installable app + offline shell. Production builds only, so `next dev` never caches pages.
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'production' || !('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // The app works without it; installation and offline support are simply unavailable.
+    });
+  }, []);
+
   const handleUnauthorized = useCallback(() => {
     setAuthState('guest');
     if (!redirectingRef.current) {

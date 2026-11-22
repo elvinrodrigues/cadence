@@ -68,7 +68,9 @@ func newStaticSite(webDir string) http.Handler {
 func setCacheControl(w http.ResponseWriter, reqPath, filePath string) {
 	if strings.HasPrefix(reqPath, "_next/static/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else if strings.HasSuffix(filePath, ".html") || strings.HasSuffix(filePath, ".txt") {
+	} else if strings.HasSuffix(filePath, ".html") || strings.HasSuffix(filePath, ".txt") ||
+		reqPath == "sw.js" || reqPath == "manifest.json" {
+		// The service worker and manifest must revalidate so installed apps pick up new versions.
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 }
