@@ -22,6 +22,7 @@ import { DayColumn } from '@/components/week/DayColumn';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { ManageTemplatesModal } from '@/components/modals/ManageTemplatesModal';
 import { CreateTemplateModal } from '@/components/modals/CreateTemplateModal';
+import { WeekLookback } from '@/components/review/WeekLookback';
 
 interface WeekViewReadyProps {
   initialWeekStart: string;
@@ -224,6 +225,15 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
     loadWeekData,
   ]);
 
+  const openLookbackModal = useCallback(() => {
+    openModal(
+      <WeekLookback
+        weekDate={weekStartDate}
+        onClose={closeModal}
+      />
+    );
+  }, [weekStartDate, openModal, closeModal]);
+
   const allBlocks: Block[] =
     weekData?.days.flatMap((d) => d.blocks || []) || [];
 
@@ -232,6 +242,14 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
       <div className="view-header">
         <h1 className="view-heading">Week</h1>
         <div className="view-actions">
+          <button
+            type="button"
+            id="week-lookback-btn"
+            className="action-btn"
+            onClick={openLookbackModal}
+          >
+            <Icon name="chart" /> Look back
+          </button>
           <button
             type="button"
             id="week-templates-btn"

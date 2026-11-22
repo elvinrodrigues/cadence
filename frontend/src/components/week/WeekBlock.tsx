@@ -4,6 +4,7 @@ import React from 'react';
 import { Block } from '@/lib/types';
 import { blockState } from '@/lib/today-layout';
 import { formatTimeKolkata } from '@/lib/timezone';
+import { actualSummary } from '@/lib/actual';
 import { Icon } from '@/components/Icon';
 
 interface WeekBlockProps {
@@ -45,6 +46,7 @@ export function WeekBlock({
   }
 
   const resolved = st === 'done' || st === 'partial' || st === 'skipped' || isLogged;
+  const summaryLine = resolved ? actualSummary(block) : null;
 
   const handleActionClick = (e: React.MouseEvent, action: string) => {
     e.stopPropagation();
@@ -66,6 +68,18 @@ export function WeekBlock({
         <span className="wblock-status">{statusIcon}</span>
       </div>
       <div className="wblock-title">{displayTitle}</div>
+      {summaryLine ? (
+        <div
+          className="wblock-actual"
+          style={{
+            fontSize: '11px',
+            color: 'var(--text-3)',
+            marginTop: '2px',
+          }}
+        >
+          {summaryLine}
+        </div>
+      ) : null}
       {block.task_id ? (
         <div
           className="wblock-subtask"

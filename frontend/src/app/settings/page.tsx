@@ -14,13 +14,21 @@ import { RemindersSettings } from '@/components/settings/RemindersSettings';
 interface DaySettingsFormProps {
   settings: Settings;
   isLoaded: boolean;
-  onSave: (vals: { wake: string; bedtime: string; closeDayTime: string }) => Promise<void>;
+  onSave: (vals: {
+    wake: string;
+    bedtime: string;
+    closeDayTime: string;
+    autoApplyTemplates: boolean;
+  }) => Promise<void>;
 }
 
 function DaySettingsForm({ settings, isLoaded, onSave }: DaySettingsFormProps) {
   const [wake, setWake] = useState(() => (isLoaded ? settings.target_wake || '06:30' : ''));
   const [bedtime, setBedtime] = useState(() => (isLoaded ? settings.target_bedtime || '23:30' : ''));
   const [closeDayTime, setCloseDayTime] = useState(() => (isLoaded ? settings.close_day_time || '22:00' : ''));
+  const [autoApplyTemplates, setAutoApplyTemplates] = useState(() =>
+    isLoaded ? settings.auto_apply_templates !== 'false' : true
+  );
   const [dayError, setDayError] = useState<string | null>(null);
   const [daySaving, setDaySaving] = useState(false);
 
@@ -30,7 +38,7 @@ function DaySettingsForm({ settings, isLoaded, onSave }: DaySettingsFormProps) {
     setDayError(null);
 
     try {
-      await onSave({ wake, bedtime, closeDayTime });
+      await onSave({ wake, bedtime, closeDayTime, autoApplyTemplates });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       setDayError(err instanceof Error ? err.message : 'Failed to save settings');
@@ -86,6 +94,31 @@ function DaySettingsForm({ settings, isLoaded, onSave }: DaySettingsFormProps) {
           onChange={(e) => setCloseDayTime(e.target.value)}
         />
       </div>
+      <div className="form-group" style={{ marginBottom: '18px' }}>
+        <label
+          htmlFor="setting-auto-apply"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            cursor: isLoaded ? 'pointer' : 'default',
+            fontSize: '14px',
+            fontWeight: 500,
+          }}
+        >
+          <input
+            type="checkbox"
+            id="setting-auto-apply"
+            checked={autoApplyTemplates}
+            disabled={!isLoaded}
+            onChange={(e) => setAutoApplyTemplates(e.target.checked)}
+          />
+          <span>Add template blocks automatically</span>
+        </label>
+        <div className="form-hint" style={{ marginLeft: '24px' }}>
+          Recurring blocks are added for this week and next every day.
+        </div>
+      </div>
       <button type="submit" className="btn-primary" disabled={!isLoaded || daySaving}>
         Save
       </button>
@@ -106,11 +139,20 @@ export default function SettingsPage() {
 
   const isLoaded = settingsLoaded || Object.keys(settings).length > 0;
 
-  const handleSaveDay = async (vals: { wake: string; bedtime: string; closeDayTime: string }) => {
+  const handleSaveDay = async (vals: {
+    wake: string;
+    bedtime: string;
+    closeDayTime: string;
+    autoApplyTemplates: boolean;
+  }) => {
     const changed: Record<string, string> = {};
     if (vals.wake !== settings.target_wake) changed.target_wake = vals.wake;
     if (vals.bedtime !== settings.target_bedtime) changed.target_bedtime = vals.bedtime;
     if (vals.closeDayTime !== settings.close_day_time) changed.close_day_time = vals.closeDayTime;
+    const autoApplyStr = vals.autoApplyTemplates ? 'true' : 'false';
+    if (autoApplyStr !== (settings.auto_apply_templates ?? 'true')) {
+      changed.auto_apply_templates = autoApplyStr;
+    }
     if (Object.keys(changed).length > 0) {
       await api.updateSettings(changed);
     }

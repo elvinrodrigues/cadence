@@ -76,6 +76,8 @@ export interface Block {
   category_private?: boolean;
   task_id?: number | null;
   task_title?: string | null;
+  actual_start_at?: string | null;
+  actual_end_at?: string | null;
   skip_reason: string | null;
   move_count: number;
   note: string;
@@ -274,4 +276,81 @@ export interface PushStatusResponse {
 export interface PushTestResponse {
   devices: number;
   sent: number;
+}
+
+export interface SetActualPayload {
+  actual_start_at: string | null;
+  actual_end_at: string | null;
+}
+
+export interface TypeMinutes {
+  type: string;
+  planned_min: number;
+  done_min: number;
+  logged_min: number;
+  skipped_min: number;
+}
+
+export interface CategoryMinutes {
+  category_id: number | null;
+  name: string;
+  color: string;
+  type: string;
+  private: boolean;
+  planned_min: number;
+  done_min: number;
+  logged_min: number;
+}
+
+export interface BlockOutcomes {
+  planned: number;
+  done: number;
+  partial: number;
+  skipped: number;
+  unresolved: number;
+  upcoming: number;
+  logged: number;
+}
+
+export interface ActualStats {
+  tracked_blocks: number;
+  planned_min: number;
+  actual_min: number;
+  avg_start_delay_min: number | null;
+}
+
+export interface DayReviewLine {
+  date: string;
+  rating: number;
+  wins: string;
+  misses: string;
+  unresolved: number;
+}
+
+export interface SleepStats {
+  nights: number;
+  avg_hours: number | null;
+  under_six: number;
+  avg_quality: number | null;
+}
+
+export interface TaskStats {
+  completed: number;
+  created: number;
+  overdue_open: number;
+}
+
+export interface WeekSummary {
+  week_start: string;
+  week_end: string;
+  by_type: TypeMinutes[];
+  by_category: CategoryMinutes[];
+  blocks: BlockOutcomes;
+  skip_reasons: Record<string, number>;
+  actual: ActualStats;
+  days: DayReviewLine[];
+  days_closed: number;
+  avg_rating: number | null;
+  sleep: SleepStats;
+  tasks: TaskStats;
 }

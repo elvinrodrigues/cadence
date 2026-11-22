@@ -2,8 +2,8 @@
 // and shows reminders sent by the server (Web Push).
 // API responses are never cached, so planner data is always live.
 
-const VERSION = 'cadence-v2';
-const SHELL = ['/', '/tasks', '/week', '/upcoming', '/login', '/manifest.json', '/icon-192.png'];
+const VERSION = 'cadence-v3';
+const SHELL = ['/', '/now', '/tasks', '/week', '/upcoming', '/login', '/manifest.json', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

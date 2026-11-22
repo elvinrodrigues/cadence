@@ -1118,3 +1118,81 @@ button.nav-item {
   color: var(--text-3);
   opacity: 0.75;
 }
+
+/* ==========================================================
+   Phase 4: Running indicator, Now screen, Routines
+   ========================================================== */
+.running-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  max-width: 220px;
+  transition: background 0.12s ease;
+}
+.running-pill:hover {
+  background: color-mix(in srgb, var(--accent-bg) 80%, var(--surface));
+}
+.running-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.running-clock {
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.running-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--text);
+}
+@media (max-width: 600px) {
+  .running-pill {
+    padding: 0 8px;
+    max-width: none;
+  }
+  .running-title {
+    display: none;
+  }
+}
+
+.today-now-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+@media (min-width: 900px) {
+  .today-now-banner {
+    display: none;
+  }
+}
+
+.bcard.is-running {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.bcard-actual,
+.wblock-actual {
+  font-variant-numeric: tabular-nums;
+}

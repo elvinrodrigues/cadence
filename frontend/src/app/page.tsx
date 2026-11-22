@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Block,
@@ -16,12 +17,16 @@ import {
 import { api, ApiError } from '@/lib/api';
 import { addDays, dateInKolkata, getCurrentISTClock, tomorrowOf } from '@/lib/timezone';
 import {
+  blockState,
   logPrefill,
   minutesIntoDay,
   minutesToHHMM,
   nowMinutesIntoDay,
   slotInGap,
 } from '@/lib/today-layout';
+import { isRunning, formatClock, elapsedMs } from '@/lib/actual';
+import { shouldShowMorningCard } from '@/lib/routines';
+import { Icon } from '@/components/Icon';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
@@ -46,11 +51,13 @@ import { DebtDrawer } from '@/components/modals/DebtDrawer';
 import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
 import { ReminderPromptCard } from '@/components/today/ReminderPromptCard';
 import { CheckInModal } from '@/components/modals/CheckInModal';
+import { RoutineModal } from '@/components/modals/RoutineModal';
 
 interface TodayViewReadyProps {
   viewDate: string;
   today: string;
   checkinParam?: string | null;
+  routineParam?: string | null;
   onSetViewDate: (dateStr: string) => void;
 }
 
@@ -58,6 +65,7 @@ function TodayViewReady({
   viewDate,
   today,
   checkinParam,
+  routineParam,
   onSetViewDate,
 }: TodayViewReadyProps) {
   const router = useRouter();
@@ -75,6 +83,16 @@ function TodayViewReady({
   const [openBlockIds, setOpenBlockIds] = useState<Set<number>>(new Set());
   const [dataLoaded, setDataLoaded] = useState(false);
   const handledCheckinRef = useRef<string | null>(null);
+  const handledRoutineRef = useRef<string | null>(null);
+  const [morningDismissed, setMorningDismissed] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setMorningDismissed(
+        localStorage.getItem(`cadence:morning-dismissed:${viewDate}`) === 'true'
+      );
+    }
+  }, [viewDate]);
 
   // Reset open cards when viewing a different date
   useEffect(() => {
@@ -212,6 +230,45 @@ function TodayViewReady({
     closeModal,
     handleBlockAction,
     showToast,
+  ]);
+
+  useEffect(() => {
+    if (
+      !routineParam ||
+      handledRoutineRef.current === routineParam ||
+      !dataLoaded
+    ) {
+      return;
+    }
+    handledRoutineRef.current = routineParam;
+
+    if (typeof window !== 'undefined') {
+      const currentParams = new URLSearchParams(window.location.search);
+      currentParams.delete('routine');
+      const qs = currentParams.toString();
+      const newUrl = qs ? `/?${qs}` : '/';
+      router.replace(newUrl);
+    }
+
+    if (routineParam === 'morning' || routineParam === 'evening') {
+      openModal(
+        <RoutineModal
+          type={routineParam}
+          date={routineParam === 'morning' ? today : viewDate}
+          onClose={closeModal}
+          onSuccess={loadDayData}
+        />
+      );
+    }
+  }, [
+    routineParam,
+    dataLoaded,
+    today,
+    viewDate,
+    router,
+    openModal,
+    closeModal,
+    loadDayData,
   ]);
 
   const toggleBlockOpen = useCallback((id: number) => {
@@ -611,8 +668,111 @@ function TodayViewReady({
       return t.due_date < today || t.due_date === viewDate;
     });
 
+  const istHour = parseInt(getCurrentISTClock().slice(0, 2), 10) || 0;
+  const showMorningCard = shouldShowMorningCard({
+    viewDate,
+    currentDate: today,
+    currentHourIST: istHour,
+    hasSleepLog: Boolean(sleepSummary?.today_log),
+    top3Count: pinnedTasks.length,
+    isDismissed: morningDismissed,
+  });
+
+  const handleDismissMorning = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`cadence:morning-dismissed:${viewDate}`, 'true');
+    }
+    setMorningDismissed(true);
+  };
+
+  const handleOpenMorningRoutine = () => {
+    openModal(
+      <RoutineModal
+        type="morning"
+        date={today}
+        onClose={closeModal}
+        onSuccess={loadDayData}
+      />
+    );
+  };
+
+  const handleOpenEveningRoutine = () => {
+    openModal(
+      <RoutineModal
+        type="evening"
+        date={viewDate}
+        onClose={closeModal}
+        onSuccess={loadDayData}
+      />
+    );
+  };
+
+  const activeMobileBlock =
+    viewDate === today
+      ? blocks.find((b) => isRunning(b)) ||
+        blocks.find(
+          (b) =>
+            b.kind === 'planned' &&
+            b.status === 'planned' &&
+            blockState(b, now) === 'current'
+        )
+      : null;
+
   return (
     <div id="today-view" className="sub-view today">
+      {activeMobileBlock ? (
+        <div className="today-now-banner" id="today-now-banner">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              minWidth: 0,
+              overflow: 'hidden',
+            }}
+          >
+            <span
+              className="running-dot"
+              style={{
+                backgroundColor: isRunning(activeMobileBlock)
+                  ? 'var(--accent)'
+                  : 'var(--warning)',
+              }}
+              aria-hidden="true"
+            />
+            <span
+              style={{
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                fontSize: '13px',
+                fontWeight: 500,
+              }}
+            >
+              {activeMobileBlock.category_private
+                ? activeMobileBlock.category_name || 'Private'
+                : activeMobileBlock.title}{' '}
+              ·{' '}
+              {isRunning(activeMobileBlock)
+                ? formatClock(elapsedMs(activeMobileBlock, now))
+                : `${Math.max(
+                    1,
+                    Math.round(
+                      (Date.parse(activeMobileBlock.end_at) - now) / 60000
+                    )
+                  )}m left`}
+            </span>
+          </div>
+          <Link
+            href="/now"
+            className="action-btn btn-sm"
+            style={{ flexShrink: 0, marginLeft: '8px' }}
+          >
+            Open
+          </Link>
+        </div>
+      ) : null}
+
       <TodayHeader
         viewDate={viewDate}
         currentDate={today}
@@ -623,6 +783,41 @@ function TodayViewReady({
       />
 
       <div className="today-grid">
+        {showMorningCard ? (
+          <div
+            className="side-card morning-card"
+            id="start-day-card"
+            style={{ marginBottom: '14px' }}
+          >
+            <div className="close-body">
+              <div className="side-card-title">
+                <Icon name="sun" size={14} /> Start your day
+              </div>
+              <div className="side-card-sub">
+                Log sleep, review today&apos;s plan, and pick top 3 priorities.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                id="btn-start-morning-routine"
+                onClick={handleOpenMorningRoutine}
+              >
+                Start routine
+              </button>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                id="btn-dismiss-morning"
+                onClick={handleDismissMorning}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="area-top3" id="top-three-wrapper">
           <TopThreeCard
             viewDate={viewDate}
@@ -749,6 +944,7 @@ function TodayViewReady({
             settings={settings}
             review={todayReview}
             onOpenCloseDay={openCloseDayModal}
+            onOpenEveningRoutine={handleOpenEveningRoutine}
           />
         </div>
       </div>
@@ -762,6 +958,7 @@ function TodayViewContent() {
 
   const requestedDate = searchParams.get('date');
   const checkinParam = searchParams.get('checkin');
+  const routineParam = searchParams.get('routine');
   const validRequestedDate =
     requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
       ? requestedDate
@@ -794,6 +991,7 @@ function TodayViewContent() {
       viewDate={viewDate}
       today={today}
       checkinParam={checkinParam}
+      routineParam={routineParam}
       onSetViewDate={setSelectedDate}
     />
   );

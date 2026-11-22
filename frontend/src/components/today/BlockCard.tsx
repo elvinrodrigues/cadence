@@ -1,13 +1,14 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Block } from '@/lib/types';
 import {
   blockMinutes,
   blockState,
   formatSpan,
 } from '@/lib/today-layout';
-import { formatTimeRange } from '@/lib/timezone';
+import { dateInKolkata, formatTimeRange } from '@/lib/timezone';
+import { isRunning, elapsedMs, formatClock, actualSummary, canStartBlock } from '@/lib/actual';
 import { Icon } from '@/components/Icon';
 
 interface BlockCardProps {
@@ -34,6 +35,24 @@ export function BlockCard({
   const st = blockState(block, now);
   const mins = blockMinutes(block);
   const color = block.category_color || '#3a63d8';
+  const running = isRunning(block);
+  const [clockStr, setClockStr] = useState(() =>
+    running ? formatClock(elapsedMs(block, now)) : ''
+  );
+
+  useEffect(() => {
+    if (!running) return;
+    setClockStr(formatClock(elapsedMs(block, Date.now())));
+
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        setClockStr(formatClock(elapsedMs(block, Date.now())));
+      }
+    };
+
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [running, block]);
 
   const isLogged = st === 'logged';
   const displayTitle = block.category_private
@@ -41,7 +60,20 @@ export function BlockCard({
     : block.title;
 
   let badge: React.ReactNode = null;
-  if (isLogged) {
+  if (running) {
+    badge = (
+      <span
+        className="bcard-badge now"
+        style={{
+          color: 'var(--accent)',
+          fontVariantNumeric: 'tabular-nums',
+          fontWeight: 600,
+        }}
+      >
+        Running {clockStr}
+      </span>
+    );
+  } else if (isLogged) {
     badge = (
       <span className="bcard-badge">
         <Icon name="clock" size={14} /> Logged
@@ -108,6 +140,9 @@ export function BlockCard({
   }
 
   const resolved = st === 'done' || st === 'partial' || st === 'skipped' || isLogged;
+  const summaryLine = resolved ? actualSummary(block) : null;
+  const blockDate = dateInKolkata(block.start_at);
+  const canStart = canStartBlock(block, now, blockDate);
 
   const handleCardClick = () => {
     onToggleOpen();
@@ -125,7 +160,7 @@ export function BlockCard({
 
   return (
     <div
-      className={`bcard is-${st} ${extraClass} ${isOpen ? 'is-open' : ''}`}
+      className={`bcard is-${st} ${running ? 'is-running is-current' : ''} ${extraClass} ${isOpen ? 'is-open' : ''}`}
       style={cardStyle}
       onClick={handleCardClick}
     >
@@ -162,6 +197,18 @@ export function BlockCard({
         <span>{formatSpan(mins)}</span>
         {movedBadge}
       </div>
+      {summaryLine ? (
+        <div
+          className="bcard-actual"
+          style={{
+            fontSize: '12px',
+            color: 'var(--text-3)',
+            marginTop: '3px',
+          }}
+        >
+          {summaryLine}
+        </div>
+      ) : null}
       {progress}
       {block.note && !block.category_private ? (
         <div className="bcard-note">{block.note}</div>
@@ -196,6 +243,25 @@ export function BlockCard({
           </>
         ) : (
           <>
+            {running ? (
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                data-action="stop"
+                onClick={(e) => handleActionClick(e, 'stop')}
+              >
+                <Icon name="stop" size={14} /> Stop
+              </button>
+            ) : canStart ? (
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                data-action="start"
+                onClick={(e) => handleActionClick(e, 'start')}
+              >
+                <Icon name="play" size={14} /> Start
+              </button>
+            ) : null}
             <button
               type="button"
               className={`action-btn btn-sm ${block.status === 'done' ? 'active' : ''}`}

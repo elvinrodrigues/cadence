@@ -26,6 +26,8 @@ import {
   PushStatusResponse,
   PushSubscriptionPayload,
   PushTestResponse,
+  SetActualPayload,
+  WeekSummary,
 } from './types';
 
 export class ApiError extends Error {
@@ -166,6 +168,16 @@ export const api = {
     }),
   deleteBlock: (id: number) =>
     apiRequest<{ ok: boolean }>(`/api/blocks/${id}`, { method: 'DELETE' }),
+  startBlock: (id: number) =>
+    apiRequest<Block>(`/api/blocks/${id}/start`, { method: 'POST' }),
+  stopBlock: (id: number) =>
+    apiRequest<Block>(`/api/blocks/${id}/stop`, { method: 'POST' }),
+  setBlockActual: (id: number, payload: SetActualPayload) =>
+    apiRequest<Block>(`/api/blocks/${id}/actual`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getRunningBlock: () => apiRequest<Block | null>('/api/blocks/running'),
 
   // Templates
   getTemplates: () => apiRequest<Template[]>('/api/templates'),
@@ -249,6 +261,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  getWeekSummary: (dateStr?: string) =>
+    apiRequest<WeekSummary>(
+      dateStr
+        ? `/api/review/week?date=${encodeURIComponent(dateStr)}`
+        : '/api/review/week'
+    ),
 
   // Tasks
   getTasks: (params?: {

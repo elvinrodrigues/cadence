@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Icon } from '@/components/Icon';
 import { addDays, TIMEZONE } from '@/lib/timezone';
 
@@ -116,6 +117,14 @@ export function TodayHeader({
         <button id="add-block-btn" className="btn-primary" onClick={onPlanBlock}>
           <Icon name="plus" /> Plan block
         </button>
+        <Link
+          href="/now"
+          id="today-now-btn"
+          className="action-btn"
+          title="Open Now screen"
+        >
+          <Icon name="clock" /> Now
+        </Link>
       </div>
     </div>
   );

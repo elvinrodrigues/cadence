@@ -3,6 +3,8 @@
 import React from 'react';
 import { Block } from '@/lib/types';
 import { formatTimeRange } from '@/lib/timezone';
+import { elapsedMs } from '@/lib/actual';
+import { formatSpan } from '@/lib/today-layout';
 import { Icon } from '@/components/Icon';
 import { ModalHeader } from './parts';
 
@@ -18,6 +20,9 @@ export function CheckInModal({ block, onClose, onAction }: CheckInModalProps) {
     : block.title;
   const timeRange = formatTimeRange(block.start_at, block.end_at);
   const color = block.category_color || '#3a63d8';
+  const worked = block.actual_start_at
+    ? formatSpan(Math.max(1, Math.round(elapsedMs(block) / 60000)))
+    : null;
 
   return (
     <>
@@ -48,6 +53,18 @@ export function CheckInModal({ block, onClose, onAction }: CheckInModalProps) {
           <span>·</span>
           <span>{timeRange}</span>
         </div>
+        {worked ? (
+          <div
+            style={{
+              fontSize: '13px',
+              fontWeight: 500,
+              color: 'var(--accent-text)',
+              marginTop: '4px',
+            }}
+          >
+            Worked {worked}
+          </div>
+        ) : null}
       </div>
 
       <div
@@ -100,6 +117,14 @@ export function CheckInModal({ block, onClose, onAction }: CheckInModalProps) {
           }}
         >
           Push to tomorrow
+        </button>
+        <button
+          type="button"
+          className="btn-ghost"
+          style={{ height: '38px' }}
+          onClick={onClose}
+        >
+          Not finished yet
         </button>
       </div>
     </>

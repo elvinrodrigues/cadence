@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { api, setOnUnauthorized } from '@/lib/api';
 import { Block } from '@/lib/types';
 import { getCurrentISTClock } from '@/lib/timezone';
+import { elapsedMs, formatClock } from '@/lib/actual';
 import { Icon } from '@/components/Icon';
 import { ToastProvider, useToast } from '@/components/providers/ToastProvider';
 import {
@@ -36,13 +37,32 @@ function AppShellInner({
   const router = useRouter();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
-  const { debt, overdueTasks, refreshDebt, now } = useAppData();
+  const { debt, overdueTasks, refreshDebt, now, runningBlock } = useAppData();
   const { handleBlockAction } = useBlockActions({ onRefreshScreen: refreshDebt });
   const [clock, setClock] = useState('');
+  const [runningElapsed, setRunningElapsed] = useState('');
 
   useEffect(() => {
     setClock(getCurrentISTClock());
   }, [now]);
+
+  useEffect(() => {
+    if (!runningBlock) {
+      setRunningElapsed('');
+      return;
+    }
+
+    setRunningElapsed(formatClock(elapsedMs(runningBlock, Date.now())));
+
+    const tick = () => {
+      if (document.visibilityState === 'visible') {
+        setRunningElapsed(formatClock(elapsedMs(runningBlock, Date.now())));
+      }
+    };
+
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [runningBlock]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -165,6 +185,28 @@ function AppShellInner({
           </nav>
 
           <div className="header-actions">
+            {runningBlock ? (
+              <Link
+                href="/now"
+                id="header-running-pill"
+                className="running-pill"
+                title={`Running: ${
+                  runningBlock.category_private
+                    ? runningBlock.category_name || 'Private'
+                    : runningBlock.title
+                }`}
+              >
+                <span className="running-dot" aria-hidden="true" />
+                <span className="running-clock">
+                  {runningElapsed || '00:00'}
+                </span>
+                <span className="running-title">
+                  {runningBlock.category_private
+                    ? runningBlock.category_name || 'Private'
+                    : runningBlock.title}
+                </span>
+              </Link>
+            ) : null}
             <button
               id="debt-badge"
               className="chip chip-danger"

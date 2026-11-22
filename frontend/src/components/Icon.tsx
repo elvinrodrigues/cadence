@@ -113,6 +113,24 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M4 4v7a4 4 0 0 0 4 4h12" />
     </>
   ),
+  play: (
+    <polygon
+      points="6 4 20 12 6 20 6 4"
+      fill="currentColor"
+      stroke="none"
+    />
+  ),
+  stop: (
+    <rect
+      x="5"
+      y="5"
+      width="14"
+      height="14"
+      rx="2"
+      fill="currentColor"
+      stroke="none"
+    />
+  ),
 };
 
 export type IconName = keyof typeof PATHS;

@@ -12,6 +12,7 @@ interface DayCloseCardProps {
   settings: Settings;
   review: DailyReview | null;
   onOpenCloseDay: () => void;
+  onOpenEveningRoutine?: () => void;
 }
 
 export function DayCloseCard({
@@ -21,6 +22,7 @@ export function DayCloseCard({
   settings,
   review,
   onOpenCloseDay,
+  onOpenEveningRoutine,
 }: DayCloseCardProps) {
   const isFuture = viewDate > currentDate;
   const isClosable =
@@ -105,7 +107,7 @@ export function DayCloseCard({
         type="button"
         className="action-btn btn-sm"
         id="btn-open-close-day"
-        onClick={onOpenCloseDay}
+        onClick={onOpenEveningRoutine || onOpenCloseDay}
       >
         Close day
       </button>

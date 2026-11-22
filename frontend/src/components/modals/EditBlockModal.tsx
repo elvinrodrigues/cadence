@@ -45,6 +45,14 @@ export function EditBlockModal({
   const [startVal, setStartVal] = useState(() => formatTimeKolkata(block.start_at));
   const [endVal, setEndVal] = useState(() => formatTimeKolkata(block.end_at));
 
+  // Planned block actual timing fields
+  const [actualStartVal, setActualStartVal] = useState(() =>
+    block.actual_start_at ? formatTimeKolkata(block.actual_start_at) : ''
+  );
+  const [actualEndVal, setActualEndVal] = useState(() =>
+    block.actual_end_at ? formatTimeKolkata(block.actual_end_at) : ''
+  );
+
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -86,6 +94,42 @@ export function EditBlockModal({
           task_id: taskId,
         });
       } else {
+        const initialActualStart = block.actual_start_at
+          ? formatTimeKolkata(block.actual_start_at)
+          : '';
+        const initialActualEnd = block.actual_end_at
+          ? formatTimeKolkata(block.actual_end_at)
+          : '';
+        const actualChanged =
+          actualStartVal !== initialActualStart || actualEndVal !== initialActualEnd;
+
+        if (actualChanged) {
+          if (
+            (actualStartVal && !actualEndVal) ||
+            (!actualStartVal && actualEndVal)
+          ) {
+            setError('Both actual start and end time are required, or clear both');
+            setLoading(false);
+            return;
+          }
+
+          let actStartAt: string | null = null;
+          let actEndAt: string | null = null;
+          if (actualStartVal && actualEndVal) {
+            const bDate = dateInKolkata(block.start_at);
+            actStartAt = kolkataTimeToUTC(bDate, actualStartVal);
+            actEndAt = kolkataTimeToUTC(bDate, actualEndVal);
+            if (actualEndVal <= actualStartVal) {
+              actEndAt = kolkataTimeToUTC(addDays(bDate, 1), actualEndVal);
+            }
+          }
+
+          await api.setBlockActual(block.id, {
+            actual_start_at: actStartAt,
+            actual_end_at: actEndAt,
+          });
+        }
+
         await api.updateBlock(block.id, {
           title: cleanTitle,
           category_id: categoryId,
@@ -223,9 +267,68 @@ export function EditBlockModal({
             />
           </>
         ) : (
-          <div className="form-hint" style={{ marginBottom: '14px' }}>
-            Time: {formatTimeKolkata(block.start_at)}–{formatTimeKolkata(block.end_at)} (use move on the card to reschedule)
-          </div>
+          <>
+            <div className="form-hint" style={{ marginBottom: '14px' }}>
+              Time: {formatTimeKolkata(block.start_at)}–{formatTimeKolkata(block.end_at)} (use move on the card to reschedule)
+            </div>
+            <div className="form-group">
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: '6px',
+                }}
+              >
+                <span className="form-label" style={{ marginBottom: 0 }}>
+                  Actual time <span className="form-optional">optional</span>
+                </span>
+                {actualStartVal || actualEndVal ? (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{
+                      height: 'auto',
+                      padding: '0 4px',
+                      fontSize: '12px',
+                    }}
+                    onClick={() => {
+                      setActualStartVal('');
+                      setActualEndVal('');
+                    }}
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <div className="form-row">
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="edit-actual-start">
+                    Start
+                  </label>
+                  <input
+                    type="time"
+                    id="edit-actual-start"
+                    className="form-input"
+                    value={actualStartVal}
+                    onChange={(e) => setActualStartVal(e.target.value)}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" htmlFor="edit-actual-end">
+                    End
+                  </label>
+                  <input
+                    type="time"
+                    id="edit-actual-end"
+                    className="form-input"
+                    value={actualEndVal}
+                    onChange={(e) => setActualEndVal(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+          </>
         )}
 
         <div className="form-group">

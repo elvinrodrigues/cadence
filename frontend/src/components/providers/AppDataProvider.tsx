@@ -7,7 +7,7 @@ import React, {
   useEffect,
   useCallback,
 } from 'react';
-import { Category, DebtResponse, Settings, Task } from '@/lib/types';
+import { Block, Category, DebtResponse, Settings, Task } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { getTodayDateString } from '@/lib/timezone';
 
@@ -17,6 +17,8 @@ interface AppDataContextValue {
   settingsLoaded: boolean;
   debt: DebtResponse;
   overdueTasks: Task[];
+  runningBlock: Block | null;
+  refreshRunning: () => Promise<void>;
   refreshDebt: () => Promise<void>;
   refreshAppData: () => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -40,6 +42,7 @@ export function AppDataProvider({
   const [settingsLoaded, setSettingsLoaded] = useState<boolean>(false);
   const [debt, setDebt] = useState<DebtResponse>({ count: 0, blocks: [] });
   const [overdueTasks, setOverdueTasks] = useState<Task[]>([]);
+  const [runningBlock, setRunningBlock] = useState<Block | null>(null);
   // Stable SSR initial values
   const [today, setToday] = useState<string | null>(null);
   const [now, setNow] = useState<number>(0);
@@ -91,6 +94,19 @@ export function AppDataProvider({
     }
   }, []);
 
+  const refreshRunning = useCallback(async () => {
+    try {
+      const running = await api.getRunningBlock().catch((err) => {
+        if (err instanceof ApiError && err.status === 401) return null;
+        throw err;
+      });
+      setRunningBlock(running || null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      console.warn('Failed to load running block:', err);
+    }
+  }, []);
+
   const refreshAppData = useCallback(async () => {
     try {
       const [cats, setts] = await Promise.all([
@@ -106,12 +122,12 @@ export function AppDataProvider({
       setCategories(cats || []);
       setSettings(setts || {});
       setSettingsLoaded(true);
-      await refreshDebt();
+      await Promise.all([refreshDebt(), refreshRunning()]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       console.error('Failed to refresh app data:', err);
     }
-  }, [refreshDebt]);
+  }, [refreshDebt, refreshRunning]);
 
   useEffect(() => {
     // After mount: compute real IST date, now timestamp, and matchMedia
@@ -146,6 +162,22 @@ export function AppDataProvider({
     }
   }, [authenticated, refreshAppData]);
 
+  useEffect(() => {
+    if (!authenticated) return;
+    refreshRunning();
+
+    const interval = setInterval(refreshRunning, 60000);
+    const onFocus = () => {
+      refreshRunning();
+    };
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [authenticated, refreshRunning]);
+
   return (
     <AppDataContext.Provider
       value={{
@@ -154,6 +186,8 @@ export function AppDataProvider({
         settingsLoaded,
         debt,
         overdueTasks,
+        runningBlock,
+        refreshRunning,
         refreshDebt,
         refreshAppData,
         refreshSettings,

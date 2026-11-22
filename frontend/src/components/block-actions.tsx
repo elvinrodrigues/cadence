@@ -3,6 +3,7 @@
 import React, { useCallback } from 'react';
 import { Block } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
+import { isRunning } from '@/lib/actual';
 import { dateInKolkata, shiftIsoByDays } from '@/lib/timezone';
 import {
   logPrefill,
@@ -19,6 +20,7 @@ import { EditBlockModal } from '@/components/modals/EditBlockModal';
 import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
 import { LogTimeModal } from '@/components/modals/LogTimeModal';
 import { TaskDonePromptModal } from '@/components/modals/TaskDonePromptModal';
+import { CheckInModal } from '@/components/modals/CheckInModal';
 
 interface UseBlockActionsOptions {
   onRefreshScreen?: () => Promise<void> | void;
@@ -28,12 +30,15 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
   const { onRefreshScreen } = options;
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
-  const { refreshDebt } = useAppData();
+  const { refreshDebt, refreshRunning } = useAppData();
 
   const handleAction = useCallback(
     async (block: Block, action: string) => {
       const refreshAll = async () => {
-        await refreshDebt();
+        await Promise.all([
+          refreshDebt(),
+          refreshRunning(),
+        ]);
         if (onRefreshScreen) {
           await onRefreshScreen();
         }
@@ -120,7 +125,47 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
       };
 
       try {
+        // If marking done/partial/skip on a running block, stop it first
+        if (
+          (action === 'done' || action === 'partial' || action === 'skip') &&
+          isRunning(block)
+        ) {
+          try {
+            await api.stopBlock(block.id);
+          } catch {
+            // If already stopped, continue
+          }
+        }
+
         switch (action) {
+          case 'start':
+            await api.startBlock(block.id);
+            showToast('Block started', 'success');
+            await refreshAll();
+            break;
+
+          case 'stop': {
+            let stopped = block;
+            try {
+              stopped = await api.stopBlock(block.id);
+            } catch (err) {
+              if (err instanceof ApiError && err.code === 'NOT_STARTED') {
+                // Ignore if not started
+              } else {
+                throw err;
+              }
+            }
+            await refreshAll();
+            openModal(
+              <CheckInModal
+                block={stopped}
+                onClose={closeModal}
+                onAction={handleAction}
+              />
+            );
+            return;
+          }
+
           case 'done':
             await api.updateStatus(block.id, 'done');
             showToast('Marked as done', 'success');
@@ -303,7 +348,7 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
         showToast(message, 'error');
       }
     },
-    [showToast, openModal, closeModal, refreshDebt, onRefreshScreen]
+    [showToast, openModal, closeModal, refreshDebt, refreshRunning, onRefreshScreen]
   );
 
   return { handleBlockAction: handleAction };
