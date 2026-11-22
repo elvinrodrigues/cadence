@@ -72,6 +72,8 @@ type Block struct {
 	Kind            string    `json:"kind"`
 	CategoryType    *string   `json:"category_type,omitempty"`
 	CategoryPrivate *bool     `json:"category_private,omitempty"`
+	TaskID          *int64    `json:"task_id"`
+	TaskTitle       *string   `json:"task_title,omitempty"`
 	SkipReason      *string   `json:"skip_reason"`
 	MoveCount       int       `json:"move_count"`
 	Note            string    `json:"note"`

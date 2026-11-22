@@ -112,6 +112,10 @@ func (h *BlockHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.repo.Create(r.Context(), &b); err != nil {
+		if errors.Is(err, models.ErrTaskNotFound) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "TASK_NOT_FOUND"})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create block"})
 		return
 	}
@@ -241,6 +245,10 @@ func (h *BlockHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, models.ErrLoggedInFuture) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "LOGGED_IN_FUTURE"})
+			return
+		}
+		if errors.Is(err, models.ErrTaskNotFound) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "TASK_NOT_FOUND"})
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update block"})

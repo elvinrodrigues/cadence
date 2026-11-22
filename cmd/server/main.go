@@ -50,6 +50,7 @@ func main() {
 	habitRepo := repository.NewHabitRepository(pool)
 	sleepRepo := repository.NewSleepRepository(pool)
 	reviewRepo := repository.NewReviewRepository(pool)
+	taskRepo := repository.NewTaskRepository(pool)
 
 	// Rate limiter for login
 	loginLimiter := handlers.NewIPRateLimiter(cfg.RateLimitLoginMax, cfg.RateLimitLoginWindow)
@@ -63,6 +64,7 @@ func main() {
 	habitHandler := handlers.NewHabitHandler(habitRepo)
 	sleepHandler := handlers.NewSleepHandler(sleepRepo, settingsRepo)
 	reviewHandler := handlers.NewReviewHandler(reviewRepo)
+	taskHandler := handlers.NewTaskHandler(taskRepo)
 
 	// Web directory
 	webDir := os.Getenv("WEB_DIR")
@@ -78,7 +80,7 @@ func main() {
 	appHandler := router.New(
 		cfg, authHandler, categoryHandler, blockHandler,
 		templateHandler, settingsHandler, habitHandler,
-		sleepHandler, reviewHandler, sessionRepo, webDir,
+		sleepHandler, reviewHandler, taskHandler, sessionRepo, webDir,
 	)
 
 	server := &http.Server{

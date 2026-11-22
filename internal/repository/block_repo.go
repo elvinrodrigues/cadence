@@ -42,9 +42,10 @@ func (r *BlockRepository) GetDebtBlocks(ctx context.Context, asOf time.Time) ([]
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private
+		       b.kind, c.type, c.private, b.task_id, tk.title
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
+		LEFT JOIN tasks tk ON b.task_id = tk.id
 		WHERE b.status = $1 AND b.end_at < $2
 		ORDER BY b.start_at ASC
 	`
@@ -63,9 +64,10 @@ func (r *BlockRepository) ListByRange(ctx context.Context, startUTC, endUTC time
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private
+		       b.kind, c.type, c.private, b.task_id, tk.title
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
+		LEFT JOIN tasks tk ON b.task_id = tk.id
 		WHERE b.start_at >= $1 AND b.start_at < $2
 		ORDER BY b.start_at ASC
 	`
@@ -84,9 +86,10 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private
+		       b.kind, c.type, c.private, b.task_id, tk.title
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
+		LEFT JOIN tasks tk ON b.task_id = tk.id
 		WHERE b.id = $1
 	`
 	var b models.Block
@@ -94,7 +97,7 @@ func (r *BlockRepository) GetByID(ctx context.Context, id int64) (*models.Block,
 		&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 		&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
 		&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
-		&b.Kind, &b.CategoryType, &b.CategoryPrivate,
+		&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -115,16 +118,19 @@ func (r *BlockRepository) Create(ctx context.Context, b *models.Block) error {
 	query := `
 		INSERT INTO blocks (
 			title, category_id, start_at, end_at, status,
-			skip_reason, move_count, note, template_id, template_date, created_at, updated_at, kind
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12)
+			skip_reason, move_count, note, template_id, template_date, created_at, updated_at, kind, task_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13)
 		RETURNING id, created_at, updated_at
 	`
 	err := r.pool.QueryRow(
 		ctx, query,
 		b.Title, b.CategoryID, b.StartAt.UTC(), b.EndAt.UTC(), b.Status,
-		b.SkipReason, b.MoveCount, b.Note, b.TemplateID, b.TemplateDate, now, b.Kind,
+		b.SkipReason, b.MoveCount, b.Note, b.TemplateID, b.TemplateDate, now, b.Kind, b.TaskID,
 	).Scan(&b.ID, &b.CreatedAt, &b.UpdatedAt)
 	if err != nil {
+		if isForeignKeyViolation(err) {
+			return models.ErrTaskNotFound
+		}
 		return fmt.Errorf("failed to insert block: %w", err)
 	}
 
@@ -168,15 +174,18 @@ func (r *BlockRepository) Update(ctx context.Context, b *models.Block) error {
 	query := `
 		UPDATE blocks
 		SET title = $1, category_id = $2, status = $3, skip_reason = $4, note = $5, updated_at = $6,
-		    start_at = $7, end_at = $8
-		WHERE id = $9
+		    start_at = $7, end_at = $8, task_id = $9
+		WHERE id = $10
 		RETURNING updated_at
 	`
 	err = tx.QueryRow(
 		ctx, query,
-		b.Title, b.CategoryID, b.Status, b.SkipReason, b.Note, now, b.StartAt.UTC(), b.EndAt.UTC(), b.ID,
+		b.Title, b.CategoryID, b.Status, b.SkipReason, b.Note, now, b.StartAt.UTC(), b.EndAt.UTC(), b.TaskID, b.ID,
 	).Scan(&b.UpdatedAt)
 	if err != nil {
+		if isForeignKeyViolation(err) {
+			return models.ErrTaskNotFound
+		}
 		return fmt.Errorf("failed to update block: %w", err)
 	}
 
@@ -355,7 +364,7 @@ func scanBlocks(rows pgx.Rows) ([]models.Block, error) {
 			&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 			&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason,
 			&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
-			&b.Kind, &b.CategoryType, &b.CategoryPrivate,
+			&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan block row: %w", err)

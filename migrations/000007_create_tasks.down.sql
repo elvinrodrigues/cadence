@@ -1,0 +1,3 @@
+DROP INDEX IF EXISTS idx_blocks_task_id;
+ALTER TABLE blocks DROP COLUMN IF EXISTS task_id;
+DROP TABLE IF EXISTS tasks;

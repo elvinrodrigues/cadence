@@ -18,6 +18,7 @@ func New(
 	habitH *handlers.HabitHandler,
 	sleepH *handlers.SleepHandler,
 	reviewH *handlers.ReviewHandler,
+	taskH *handlers.TaskHandler,
 	sessionRepo *repository.SessionRepository,
 	webDir string,
 ) http.Handler {
@@ -61,6 +62,15 @@ func New(
 	// Daily Review endpoints
 	mux.HandleFunc("GET /api/review/day", reviewH.GetDay)
 	mux.HandleFunc("POST /api/review/day/close", reviewH.CloseDay)
+
+	// Task endpoints
+	mux.HandleFunc("GET /api/tasks", taskH.List)
+	mux.HandleFunc("POST /api/tasks", taskH.Create)
+	mux.HandleFunc("GET /api/tasks/{id}", taskH.Get)
+	mux.HandleFunc("PUT /api/tasks/{id}", taskH.Update)
+	mux.HandleFunc("PATCH /api/tasks/{id}/status", taskH.SetStatus)
+	mux.HandleFunc("PUT /api/tasks/{id}/focus", taskH.SetFocus)
+	mux.HandleFunc("DELETE /api/tasks/{id}", taskH.Delete)
 
 	// Block endpoints
 	mux.HandleFunc("GET /api/blocks", blockH.List)
