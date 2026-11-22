@@ -30,18 +30,19 @@ Deploy Cadence completely free using Neon for PostgreSQL and Render for applicat
 
 ### Neon Database Setup
 1. Create a free project on [Neon](https://neon.tech) in region **Singapore** (`aws-ap-southeast-1`).
-2. Copy the **pooled** connection string (it automatically includes `sslmode=require`).
+2. Copy the **direct** (non-pooled) connection string — turn off "Connection pooling" in the connect dialog. It includes `sslmode=require`.
+   Cadence runs its migrations under a session-level advisory lock, which is not reliable through the pooled (PgBouncer transaction mode) endpoint. A single small app needs only a handful of direct connections.
 
-### Render Web Service Setup
-1. Create a new **Web Service** on [Render](https://render.com) connected to your GitHub repository.
-2. Select **Dockerfile** runtime, region **Singapore**, and choose the **Free** instance type.
-3. Configure the following environment variables:
-   - `APP_ENV`: `production`
+### Render Web Service Setup (Blueprint)
+The repo contains `render.yaml`, so Render can create the service for you:
+1. In Render choose **New → Blueprint**, connect GitHub and pick this repository.
+2. Render reads `render.yaml`: Docker runtime, **Free** plan, region **Singapore**, health check `/healthz`, auto-deploy on every push to `main`, and `APP_ENV`, `TRUSTED_PROXY`, `CLIENT_IP_HEADER` preset.
+3. It asks for the two secrets:
    - `AUTH_PASSWORD_HASH`: your bcrypt hash (**no quotes** in Render's UI)
-   - `DATABASE_URL`: the pooled Neon connection string
-   - `TRUSTED_PROXY`: `true`
-   - `CLIENT_IP_HEADER`: `True-Client-IP`
-4. Set the health check path to `/healthz`.
+   - `DATABASE_URL`: the direct Neon connection string
+4. Apply. The first build takes a few minutes; the app is then at `https://<service-name>.onrender.com`.
+
+To set it up by hand instead: New → Web Service → this repo → Docker runtime, Singapore, Free, health check path `/healthz`, and the same five environment variables.
 
 ### Keep-Alive
 - Render puts free web services to sleep after 15 minutes of inactivity.
@@ -119,3 +120,14 @@ To run automated daily backups at 03:00 AM, add a cron job:
 ```cron
 0 3 * * * cd /path/to/cadence && DATABASE_URL="postgres://..." ./scripts/backup.sh >> /var/log/cadence-backup.log 2>&1
 ```
+
+---
+
+## 5. Install on your phone
+
+Cadence is a web app that installs like a native one (icon on the home screen, full screen, opens offline).
+
+- **Android (Chrome):** open your Cadence URL → menu (⋮) → **Install app**.
+- **iPhone (Safari):** open your Cadence URL → Share → **Add to Home Screen**. Notifications on iPhone require iOS 16.4+ and only work from the home-screen app.
+
+Installed apps update themselves: every deploy is picked up the next time the app is opened online.

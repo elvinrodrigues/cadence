@@ -1,0 +1,22 @@
+# Render Blueprint: New > Blueprint > pick this repo.
+# Secrets marked `sync: false` are asked for once in the Render dashboard and never stored in git.
+services:
+  - type: web
+    name: cadence
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: TRUSTED_PROXY
+        value: "true"
+      - key: CLIENT_IP_HEADER
+        value: True-Client-IP
+      - key: AUTH_PASSWORD_HASH
+        sync: false
+      - key: DATABASE_URL
+        sync: false
