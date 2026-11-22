@@ -7,7 +7,6 @@ import {
   formatDateFriendly,
   formatDuration,
   formatTimeRange,
-  TIMEZONE,
 } from '@/lib/timezone';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
@@ -173,11 +172,6 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
           const isToday = day.date === today;
           const focusHours = (day.focus_hours || 0).toFixed(1);
           const totalHours = (day.total_scheduled_hours || 0).toFixed(1);
-          const noon = new Date(day.date + 'T12:00:00+05:30');
-          const dayName = new Intl.DateTimeFormat('en-IN', {
-            timeZone: TIMEZONE,
-            weekday: 'short',
-          }).format(noon);
 
           return (
             <div key={day.date} className="agenda-day-group">
@@ -189,15 +183,7 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                     gap: '8px',
                   }}
                 >
-                  <strong style={{ fontSize: '0.95rem' }}>{dayName}</strong>
-                  <span
-                    style={{
-                      fontSize: '0.8rem',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    {formatDateFriendly(day.date)}
-                  </span>
+                  <strong style={{ fontSize: '0.95rem' }}>{formatDateFriendly(day.date)}</strong>
                   {isToday ? (
                     <span className="today-badge">TODAY</span>
                   ) : null}
@@ -353,17 +339,19 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                             ) : null}
                           </div>
                         </div>
-                        <div className="agenda-block-actions">
-                          <button
-                            type="button"
-                            className="action-btn btn-sm"
-                            data-action="quick-move"
-                            data-id={b.id}
-                            onClick={() => handleBlockAction(b, 'move')}
-                          >
-                            Move
-                          </button>
-                        </div>
+                        {b.status === 'planned' && b.kind !== 'logged' ? (
+                          <div className="agenda-block-actions">
+                            <button
+                              type="button"
+                              className="action-btn btn-sm"
+                              data-action="quick-move"
+                              data-id={b.id}
+                              onClick={() => handleBlockAction(b, 'move')}
+                            >
+                              Move
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })

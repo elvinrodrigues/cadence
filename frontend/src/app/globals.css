@@ -226,6 +226,8 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
 .action-btn { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); }
 .action-btn:hover { background: var(--surface-2); }
 .action-btn.active { background: var(--accent-bg); color: var(--accent-text); border-color: transparent; }
+.action-btn:disabled { cursor: default; }
+.action-btn:disabled:not(.active) { opacity: 0.5; }
 .action-btn.is-danger { color: var(--danger-text); }
 
 .btn-ghost { background: transparent; border: 1px solid transparent; color: var(--text-2); }
@@ -509,6 +511,7 @@ button.stat:hover { background: var(--surface-3); }
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
     grid-template-areas:
+      "timeline morning"
       "timeline top3"
       "timeline reminder"
       "timeline due"
@@ -517,11 +520,12 @@ button.stat:hover { background: var(--surface-3); }
       "timeline debt"
       "timeline close"
       "timeline .";
-    grid-template-rows: auto auto auto auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto auto auto auto 1fr;
     column-gap: 28px;
     row-gap: 14px;
     align-items: start;
   }
+  .area-morning { grid-area: morning; }
   .area-top3 { grid-area: top3; }
   .area-reminder { grid-area: reminder; }
   .area-due { grid-area: due; }
@@ -835,14 +839,32 @@ button.stat:hover { background: var(--surface-3); }
   display: flex; flex-direction: column; gap: 8px; pointer-events: none;
 }
 .toast {
-  background: var(--text); color: var(--bg);
-  border-radius: var(--radius-sm); padding: 10px 14px; font-size: 13px;
+  --toast-accent: var(--accent);
+  display: flex; align-items: flex-start; gap: 10px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong); border-left: 3px solid var(--toast-accent);
+  border-radius: var(--radius-sm); padding: 10px 8px 10px 12px; font-size: 13px; line-height: 1.4;
   box-shadow: var(--shadow-pop); pointer-events: auto;
   animation: toast-in 0.18s ease forwards;
+  transition: opacity 0.18s ease, transform 0.18s ease;
 }
-.toast.error { background: var(--danger); color: #fff; }
-.toast.warning { background: var(--warning); color: #1d1d1b; }
-@media (min-width: 900px) { .toast-container { bottom: 24px; } }
+.toast.is-exiting { opacity: 0; transform: translateY(6px); }
+.toast-success { --toast-accent: var(--success); }
+.toast-error { --toast-accent: var(--danger); }
+.toast-warning { --toast-accent: var(--warning); }
+.toast-icon { display: inline-flex; color: var(--toast-accent); margin-top: 1px; flex-shrink: 0; }
+.toast-message { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast-count { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.toast-close {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 22px; height: 22px; margin: -2px 0 0; padding: 0;
+  border: none; background: transparent; color: var(--text-3); border-radius: 6px; cursor: pointer;
+}
+.toast-close:hover { background: var(--surface-2); color: var(--text); }
+@media (min-width: 900px) {
+  .toast-container { left: auto; right: 24px; bottom: 24px; transform: none; width: 340px; }
+  .toast.is-exiting { transform: translateX(12px); }
+}
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {

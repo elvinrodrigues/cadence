@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { CreateTaskPayload, TaskPriority } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
-import { addDays } from '@/lib/timezone';
+import { addDays, getTodayDateString } from '@/lib/timezone';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ModalHeader, ModalFooter, CategoryChips } from './parts';
@@ -28,7 +28,7 @@ export function QuickTaskModal({
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
 
-  const initialToday = today || new Date().toISOString().slice(0, 10);
+  const initialToday = today || getTodayDateString();
   const [dueChoice, setDueChoice] = useState<'none' | 'today' | 'tomorrow' | 'pick'>(() => {
     if (!defaultDueDate) return 'none';
     if (defaultDueDate === initialToday) return 'today';

@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { CreateBlockPayload, Task } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { groupTasks, dueLabel, taskProgressLabel } from '@/lib/tasks';
-import { addDays, tomorrowOf } from '@/lib/timezone';
+import { addDays, tomorrowOf, getTodayDateString } from '@/lib/timezone';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
@@ -28,7 +28,7 @@ export default function TasksPage() {
   const [menuTaskId, setMenuTaskId] = useState<number | null>(null);
   const [taskHasBlocksError, setTaskHasBlocksError] = useState<Record<number, boolean>>({});
 
-  const currentDate = today || new Date().toISOString().slice(0, 10);
+  const currentDate = today || getTodayDateString();
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const loadData = useCallback(async () => {
@@ -126,8 +126,12 @@ export default function TasksPage() {
     );
   };
 
+  const completingRef = useRef(new Set<number>());
+
   const handleToggleComplete = (task: Task) => {
-    if (completingIds.has(task.id)) return;
+    // Ref check is synchronous, so rapid repeated taps can't send several requests.
+    if (completingRef.current.has(task.id) || completingIds.has(task.id)) return;
+    completingRef.current.add(task.id);
 
     setCompletingIds((prev) => new Set(prev).add(task.id));
 
@@ -135,6 +139,7 @@ export default function TasksPage() {
       try {
         await api.setTaskStatus(task.id, 'done');
         showToast('Task completed', 'success');
+        completingRef.current.delete(task.id);
         setCompletingIds((prev) => {
           const next = new Set(prev);
           next.delete(task.id);
@@ -143,6 +148,7 @@ export default function TasksPage() {
         await loadData();
         await refreshDebt();
       } catch (err) {
+        completingRef.current.delete(task.id);
         setCompletingIds((prev) => {
           const next = new Set(prev);
           next.delete(task.id);

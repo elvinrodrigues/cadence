@@ -8,6 +8,7 @@ import { useModal } from '@/components/providers/ModalProvider';
 import { Icon } from '@/components/Icon';
 import { ModalHeader, ModalFooter, StarRating, friendlyDate } from './parts';
 import { PickTasksModal } from './PickTasksModal';
+import { displayTitle } from '@/lib/privacy';
 
 interface CloseDayModalProps {
   date: string;
@@ -83,7 +84,7 @@ export function CloseDayModal({
           {unresolvedBlocks.map((b) => (
             <div key={b.id} className="resolve-item">
               <div className="resolve-info">
-                <div className="resolve-title">{b.title}</div>
+                <div className="resolve-title">{displayTitle(b)}</div>
                 <div className="resolve-meta">
                   {formatTimeKolkata(b.start_at)}–{formatTimeKolkata(b.end_at)}
                 </div>

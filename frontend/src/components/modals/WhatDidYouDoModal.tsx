@@ -3,6 +3,7 @@
 import React from 'react';
 import { Block } from '@/lib/types';
 import { ModalHeader, ModalFooter } from './parts';
+import { displayTitle } from '@/lib/privacy';
 
 interface WhatDidYouDoModalProps {
   block: Block;
@@ -19,7 +20,7 @@ export function WhatDidYouDoModal({
     <>
       <ModalHeader
         title="What did you do instead?"
-        sub={block.title}
+        sub={displayTitle(block)}
         onClose={onClose}
       />
       <div style={{ padding: '8px 0 16px', fontSize: '14px', color: 'var(--text-2)' }}>

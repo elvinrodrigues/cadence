@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { api, ApiError } from '@/lib/api';
-import { kolkataTimeToUTC, addDays } from '@/lib/timezone';
+import { kolkataTimeToUTC, addDays, getTodayDateString } from '@/lib/timezone';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import {
@@ -35,7 +35,7 @@ export function LogTimeModal({
   const { categories, today, refreshDebt } = useAppData();
   const { showToast } = useToast();
 
-  const targetDate = defaultDate || today || new Date().toISOString().slice(0, 10);
+  const targetDate = defaultDate || today || getTodayDateString();
   const [date, setDate] = useState(targetDate);
   const [start, setStart] = useState(defaultStart);
   const [end, setEnd] = useState(defaultEnd);

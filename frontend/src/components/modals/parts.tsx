@@ -1,7 +1,7 @@
 import React from 'react';
 import { Icon } from '@/components/Icon';
 import { Category, Task } from '@/lib/types';
-import { TIMEZONE } from '@/lib/timezone';
+import { TIMEZONE, getTodayDateString } from '@/lib/timezone';
 import { activeCategories, groupByType } from '@/lib/categories';
 
 export function friendlyDate(dateStr: string): string {
@@ -287,7 +287,7 @@ export function TaskSelect({
     );
   }
 
-  const currentDate = today || new Date().toISOString().slice(0, 10);
+  const currentDate = today || getTodayDateString();
   const filtered = tasks.filter((t) => {
     if (!search.trim()) return true;
     return t.title.toLowerCase().includes(search.toLowerCase());

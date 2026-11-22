@@ -14,6 +14,7 @@ import {
   DurationHint,
   dateInKolkata,
 } from './parts';
+import { displayTitle } from '@/lib/privacy';
 
 interface MoveModalProps {
   block: Block;
@@ -37,7 +38,7 @@ export function MoveModal({ block, onClose, onMove, onDrop }: MoveModalProps) {
       <>
         <ModalHeader
           title="Move limit reached"
-          sub={block.title}
+          sub={displayTitle(block)}
           onClose={onClose}
         />
         <div className="error-box">
@@ -86,7 +87,7 @@ export function MoveModal({ block, onClose, onMove, onDrop }: MoveModalProps) {
 
   return (
     <>
-      <ModalHeader title="Move block" sub={block.title} onClose={onClose} />
+      <ModalHeader title="Move block" sub={displayTitle(block)} onClose={onClose} />
       {note}
       <div style={{ marginBottom: '14px' }}>
         <button

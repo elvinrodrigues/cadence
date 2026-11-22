@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Category, CreateBlockPayload, Task } from '@/lib/types';
-import { kolkataTimeToUTC, addDays } from '@/lib/timezone';
+import { kolkataTimeToUTC, addDays, getTodayDateString } from '@/lib/timezone';
 import { ceilTo, minutesToHHMM, nowMinutesIntoDay } from '@/lib/today-layout';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import {
@@ -34,7 +34,7 @@ export function CreateBlockModal({
   onSubmit,
 }: CreateBlockModalProps) {
   const { today } = useAppData();
-  const currentDate = today || new Date().toISOString().slice(0, 10);
+  const currentDate = today || getTodayDateString();
 
   // Compute timing
   const computeInitialTimes = () => {

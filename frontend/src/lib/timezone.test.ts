@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shiftIsoByDays, tomorrowOf } from './timezone';
+import { istHour, shiftIsoByDays, tomorrowOf } from './timezone';
 
 describe('timezone pure helpers', () => {
   describe('shiftIsoByDays', () => {
@@ -71,5 +71,15 @@ describe('timezone pure helpers', () => {
     it('handles non-leap year 28 Feb', () => {
       expect(tomorrowOf('2025-02-28')).toBe('2025-03-01');
     });
+  });
+});
+
+describe('istHour', () => {
+  it('returns the 24-hour IST hour', () => {
+    // 15:21 UTC is 20:51 IST
+    expect(istHour(Date.parse('2026-11-22T15:21:00Z'))).toBe(20);
+    // 18:40 UTC is 00:10 IST the next day
+    expect(istHour(Date.parse('2026-11-22T18:40:00Z'))).toBe(0);
+    expect(istHour(Date.parse('2026-11-22T05:30:00Z'))).toBe(11);
   });
 });

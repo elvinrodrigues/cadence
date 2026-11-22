@@ -37,6 +37,7 @@ import { WeekLookback } from '@/components/review/WeekLookback';
 import { CreateBlockModal } from './CreateBlockModal';
 import { LogTimeModal } from './LogTimeModal';
 import { SkipReasonModal } from './SkipReasonModal';
+import { displayTitle } from '@/lib/privacy';
 
 interface RoutineModalProps {
   type: 'morning' | 'evening';
@@ -283,7 +284,7 @@ export function RoutineModal({
   const handlePinTask = async (task: Task, targetDate: string) => {
     try {
       await api.setTaskFocus(task.id, targetDate);
-      showToast(`Pinned "${task.title}"`);
+      showToast(`Pinned "${displayTitle(task)}"`);
       await Promise.all([refreshDebt(), loadData()]);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'TOP3_FULL') {
@@ -298,7 +299,7 @@ export function RoutineModal({
   const handleUnpinTask = async (task: Task) => {
     try {
       await api.setTaskFocus(task.id, null);
-      showToast(`Unpinned "${task.title}"`);
+      showToast(`Unpinned "${displayTitle(task)}"`);
       await Promise.all([refreshDebt(), loadData()]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to unpin task';
@@ -681,7 +682,7 @@ export function RoutineModal({
                                 textDecoration: task.status === 'done' ? 'line-through' : 'none',
                               }}
                             >
-                              {task.title}
+                              {displayTitle(task)}
                             </span>
                           </div>
                           <button
@@ -738,7 +739,7 @@ export function RoutineModal({
                               fontSize: '13px',
                             }}
                           >
-                            <span style={{ fontWeight: 500 }}>{t.title}</span>
+                            <span style={{ fontWeight: 500 }}>{displayTitle(t)}</span>
                             <div style={{ display: 'flex', gap: '6px' }}>
                               <button
                                 type="button"
@@ -794,7 +795,7 @@ export function RoutineModal({
                                 fontSize: '13px',
                               }}
                             >
-                              <span>{t.title}</span>
+                              <span>{displayTitle(t)}</span>
                               <button
                                 type="button"
                                 className="action-btn btn-sm"

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Block } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { isRunning } from '@/lib/actual';
@@ -21,6 +21,7 @@ import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
 import { LogTimeModal } from '@/components/modals/LogTimeModal';
 import { TaskDonePromptModal } from '@/components/modals/TaskDonePromptModal';
 import { CheckInModal } from '@/components/modals/CheckInModal';
+import { displayTitle } from '@/lib/privacy';
 
 interface UseBlockActionsOptions {
   onRefreshScreen?: () => Promise<void> | void;
@@ -31,8 +32,10 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
   const { refreshDebt, refreshRunning } = useAppData();
+  // Status changes in flight, keyed "blockId:action", so double taps send one request.
+  const inFlight = useRef(new Set<string>());
 
-  const handleAction = useCallback(
+  const runAction = useCallback(
     async (block: Block, action: string) => {
       const refreshAll = async () => {
         await Promise.all([
@@ -167,6 +170,7 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
           }
 
           case 'done':
+            if (block.status === 'done') return; // already done: nothing to change
             await api.updateStatus(block.id, 'done');
             showToast('Marked as done', 'success');
             await refreshAll();
@@ -183,8 +187,17 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
             break;
 
           case 'partial':
+            if (block.status === 'partial') return;
             await api.updateStatus(block.id, 'partial');
             showToast('Marked as partial', 'info');
+            await refreshAll();
+            break;
+
+          case 'undo':
+            // Back to planned (e.g. after a mis-click); a past block becomes unresolved again.
+            if (block.status === 'planned') return;
+            await api.updateStatus(block.id, 'planned');
+            showToast('Back to planned', 'info');
             await refreshAll();
             break;
 
@@ -300,7 +313,7 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
             return;
 
           case 'delete':
-            if (confirm(`Delete "${block.title}"?`)) {
+            if (confirm(`Delete "${displayTitle(block)}"?`)) {
               try {
                 await api.deleteBlock(block.id);
                 showToast('Block deleted');
@@ -349,6 +362,23 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
       }
     },
     [showToast, openModal, closeModal, refreshDebt, refreshRunning, onRefreshScreen]
+  );
+
+  const handleAction = useCallback(
+    async (block: Block, action: string) => {
+      const guarded = ['done', 'partial', 'undo', 'start', 'stop', 'push-tomorrow'].includes(action);
+      const key = `${block.id}:${action}`;
+      if (guarded) {
+        if (inFlight.current.has(key)) return;
+        inFlight.current.add(key);
+      }
+      try {
+        await runAction(block, action);
+      } finally {
+        if (guarded) inFlight.current.delete(key);
+      }
+    },
+    [runAction]
   );
 
   return { handleBlockAction: handleAction };

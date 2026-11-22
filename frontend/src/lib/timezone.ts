@@ -141,3 +141,9 @@ export function shiftIsoByDays(iso: string, days: number): string {
 export function tomorrowOf(dateStr: string): string {
   return addDays(dateStr, 1);
 }
+
+// Hour of day (0-23) in Asia/Kolkata for a timestamp in milliseconds.
+export function istHour(ms: number): number {
+  const h = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+  return Number(h) % 24;
+}

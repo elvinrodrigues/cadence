@@ -8,6 +8,7 @@ import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ModalHeader } from './parts';
 import { Icon } from '@/components/Icon';
+import { getTodayDateString } from '@/lib/timezone';
 
 interface PickTasksModalProps {
   targetDate: string;
@@ -124,7 +125,7 @@ export function PickTasksModal({
     );
   });
 
-  const currentDate = today || new Date().toISOString().slice(0, 10);
+  const currentDate = today || getTodayDateString();
   const taskGroups = groupTasks(filtered, currentDate);
 
   return (

@@ -266,6 +266,8 @@ export function BlockCard({
               type="button"
               className={`action-btn btn-sm ${block.status === 'done' ? 'active' : ''}`}
               data-action="done"
+              aria-pressed={block.status === 'done'}
+              disabled={block.status === 'done'}
               onClick={(e) => handleActionClick(e, 'done')}
             >
               <Icon name="check" size={14} /> Done
@@ -274,6 +276,8 @@ export function BlockCard({
               type="button"
               className={`action-btn btn-sm ${block.status === 'partial' ? 'active' : ''}`}
               data-action="partial"
+              aria-pressed={block.status === 'partial'}
+              disabled={block.status === 'partial'}
               onClick={(e) => handleActionClick(e, 'partial')}
             >
               Partial
@@ -282,6 +286,8 @@ export function BlockCard({
               type="button"
               className={`action-btn btn-sm ${block.status === 'skipped' ? 'active' : ''}`}
               data-action="skip"
+              aria-pressed={block.status === 'skipped'}
+              disabled={block.status === 'skipped'}
               onClick={(e) => handleActionClick(e, 'skip')}
             >
               Skip
@@ -305,7 +311,16 @@ export function BlockCard({
                   Move <Icon name="arrowRight" size={14} />
                 </button>
               </>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                className="action-btn btn-sm"
+                data-action="undo"
+                onClick={(e) => handleActionClick(e, 'undo')}
+              >
+                Undo
+              </button>
+            )}
             <button
               type="button"
               className="action-btn btn-sm"

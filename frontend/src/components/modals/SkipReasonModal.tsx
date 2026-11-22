@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Block, SkipReason } from '@/lib/types';
 import { ModalHeader, ModalFooter } from './parts';
+import { displayTitle } from '@/lib/privacy';
 
 interface SkipReasonModalProps {
   block: Block;
@@ -39,7 +40,7 @@ export function SkipReasonModal({
     <>
       <ModalHeader
         title="Why was it skipped?"
-        sub={block.title}
+        sub={displayTitle(block)}
         onClose={onClose}
       />
       <form id="skip-reason-form" onSubmit={handleSubmit}>

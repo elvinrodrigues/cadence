@@ -174,21 +174,33 @@ export function WeekBlock({
               </>
             ) : (
               <>
+                {block.status !== 'done' ? (
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="done"
+                    onClick={(e) => handleActionClick(e, 'done')}
+                  >
+                    <Icon name="check" size={12} /> Done
+                  </button>
+                ) : null}
+                {block.status !== 'partial' ? (
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="partial"
+                    onClick={(e) => handleActionClick(e, 'partial')}
+                  >
+                    Partial
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="action-btn btn-sm"
-                  data-action="partial"
-                  onClick={(e) => handleActionClick(e, 'partial')}
+                  data-action="undo"
+                  onClick={(e) => handleActionClick(e, 'undo')}
                 >
-                  Partial
-                </button>
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  data-action="done"
-                  onClick={(e) => handleActionClick(e, 'done')}
-                >
-                  Done
+                  Undo
                 </button>
               </>
             )}

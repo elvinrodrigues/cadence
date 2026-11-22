@@ -15,7 +15,7 @@ import {
   Task,
 } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
-import { addDays, dateInKolkata, getCurrentISTClock, tomorrowOf } from '@/lib/timezone';
+import { addDays, dateInKolkata, getCurrentISTClock, istHour, tomorrowOf } from '@/lib/timezone';
 import {
   blockState,
   logPrefill,
@@ -52,6 +52,7 @@ import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
 import { ReminderPromptCard } from '@/components/today/ReminderPromptCard';
 import { CheckInModal } from '@/components/modals/CheckInModal';
 import { RoutineModal } from '@/components/modals/RoutineModal';
+import { displayTitle } from '@/lib/privacy';
 
 interface TodayViewReadyProps {
   viewDate: string;
@@ -628,7 +629,7 @@ function TodayViewReady({
             );
           } else {
             await api.updateStatus(block.id, action);
-            showToast(`Marked ${action}: ${block.title}`, 'success');
+            showToast(`Marked ${action}: ${displayTitle(block)}`, 'success');
             await reopen();
           }
         }}
@@ -668,11 +669,11 @@ function TodayViewReady({
       return t.due_date < today || t.due_date === viewDate;
     });
 
-  const istHour = parseInt(getCurrentISTClock().slice(0, 2), 10) || 0;
+  const currentHourIST = istHour(now);
   const showMorningCard = shouldShowMorningCard({
     viewDate,
     currentDate: today,
-    currentHourIST: istHour,
+    currentHourIST,
     hasSleepLog: Boolean(sleepSummary?.today_log),
     top3Count: pinnedTasks.length,
     isDismissed: morningDismissed,
@@ -784,11 +785,7 @@ function TodayViewReady({
 
       <div className="today-grid">
         {showMorningCard ? (
-          <div
-            className="side-card morning-card"
-            id="start-day-card"
-            style={{ marginBottom: '14px' }}
-          >
+          <div className="side-card morning-card area-morning" id="start-day-card">
             <div className="close-body">
               <div className="side-card-title">
                 <Icon name="sun" size={14} /> Start your day

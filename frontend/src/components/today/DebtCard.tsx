@@ -4,6 +4,7 @@ import React from 'react';
 import { Block } from '@/lib/types';
 import { TIMEZONE, dateInKolkata } from '@/lib/timezone';
 import { Icon } from '@/components/Icon';
+import { displayTitle } from '@/lib/privacy';
 
 interface DebtCardProps {
   viewDate: string;
@@ -40,7 +41,7 @@ export function DebtCard({
       <ul className="debt-list">
         {shown.map((b) => (
           <li key={b.id}>
-            <span>{b.title}</span>
+            <span>{displayTitle(b)}</span>
             <span>{weekdayShort(b.start_at)}</span>
           </li>
         ))}

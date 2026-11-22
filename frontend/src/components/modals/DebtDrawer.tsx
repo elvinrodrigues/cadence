@@ -2,13 +2,14 @@
 
 import React, { useState } from 'react';
 import { Block, Task } from '@/lib/types';
-import { formatTimeKolkata, tomorrowOf } from '@/lib/timezone';
+import { formatTimeKolkata, tomorrowOf, getTodayDateString } from '@/lib/timezone';
 import { dueLabel } from '@/lib/tasks';
 import { api, ApiError } from '@/lib/api';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Icon } from '@/components/Icon';
 import { ModalHeader, friendlyDate, dateInKolkata } from './parts';
+import { displayTitle } from '@/lib/privacy';
 
 interface DebtDrawerProps {
   debtBlocks: Block[];
@@ -34,7 +35,7 @@ export function DebtDrawer({
   const [movingTaskId, setMovingTaskId] = useState<number | null>(null);
   const [moveDateVal, setMoveDateVal] = useState<string>('');
 
-  const currentDate = today || new Date().toISOString().slice(0, 10);
+  const currentDate = today || getTodayDateString();
   const totalCount = debtBlocks.length + taskList.length;
 
   const handleTaskDone = async (task: Task) => {
@@ -138,7 +139,7 @@ export function DebtDrawer({
             debtBlocks.map((b) => (
               <div key={b.id} className="resolve-item">
                 <div className="resolve-info">
-                  <div className="resolve-title">{b.title}</div>
+                  <div className="resolve-title">{displayTitle(b)}</div>
                   <div className="resolve-meta">
                     <span
                       className="cat-dot"
@@ -226,7 +227,7 @@ export function DebtDrawer({
                           !
                         </span>
                       ) : null}
-                      {task.title}
+                      {displayTitle(task)}
                     </div>
                     <div className="resolve-meta">
                       {task.category_name ? (
