@@ -31,6 +31,7 @@ import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
+import { createInFlight } from '@/lib/inflight';
 import { TodayHeader } from '@/components/today/TodayHeader';
 import { Summary } from '@/components/today/Summary';
 import { HabitsWidget } from '@/components/today/HabitsWidget';
@@ -389,8 +390,10 @@ function TodayViewReady({
     ]
   );
 
+  const taskInFlight = useRef(createInFlight());
+
   const handleToggleTaskDone = useCallback(
-    async (task: Task) => {
+    (task: Task) => taskInFlight.current(`task:${task.id}`, async () => {
       try {
         const nextStatus = task.status === 'done' ? 'open' : 'done';
         await api.setTaskStatus(task.id, nextStatus);
@@ -406,7 +409,7 @@ function TodayViewReady({
           err instanceof Error ? err.message : 'Failed to update task';
         showToast(msg, 'error');
       }
-    },
+    }),
     [refreshDebt, loadDayData, showToast]
   );
 

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createInFlight } from '@/lib/inflight';
 import { CreateBlockPayload, Task } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { groupTasks, dueLabel, taskProgressLabel } from '@/lib/tasks';
@@ -127,6 +128,7 @@ export default function TasksPage() {
   };
 
   const completingRef = useRef(new Set<number>());
+  const statusInFlight = useRef(createInFlight());
 
   const handleToggleComplete = (task: Task) => {
     // Ref check is synchronous, so rapid repeated taps can't send several requests.
@@ -161,21 +163,22 @@ export default function TasksPage() {
     }, 600);
   };
 
-  const handleReopen = async (task: Task) => {
-    try {
-      await api.setTaskStatus(task.id, 'open');
-      showToast('Task reopened', 'success');
-      await loadData();
-      if (showDropped) {
-        await loadDropped();
+  const handleReopen = (task: Task) =>
+    statusInFlight.current(`reopen:${task.id}`, async () => {
+      try {
+        await api.setTaskStatus(task.id, 'open');
+        showToast('Task reopened', 'success');
+        await loadData();
+        if (showDropped) {
+          await loadDropped();
+        }
+        await refreshDebt();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) return;
+        const msg = err instanceof Error ? err.message : 'Failed to reopen task';
+        showToast(msg, 'error');
       }
-      await refreshDebt();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return;
-      const msg = err instanceof Error ? err.message : 'Failed to reopen task';
-      showToast(msg, 'error');
-    }
-  };
+    });
 
   const handleTogglePinToday = async (task: Task) => {
     const isPinned = task.focus_date === currentDate;
@@ -237,27 +240,28 @@ export default function TasksPage() {
     }
   };
 
-  const handleDrop = async (task: Task) => {
-    setMenuTaskId(null);
-    try {
-      await api.setTaskStatus(task.id, 'dropped');
-      showToast(`Dropped "${task.title}"`, 'info');
-      setTaskHasBlocksError((prev) => {
-        const next = { ...prev };
-        delete next[task.id];
-        return next;
-      });
-      await loadData();
-      if (showDropped) {
-        await loadDropped();
+  const handleDrop = (task: Task) =>
+    statusInFlight.current(`drop:${task.id}`, async () => {
+      setMenuTaskId(null);
+      try {
+        await api.setTaskStatus(task.id, 'dropped');
+        showToast(`Dropped "${task.title}"`, 'info');
+        setTaskHasBlocksError((prev) => {
+          const next = { ...prev };
+          delete next[task.id];
+          return next;
+        });
+        await loadData();
+        if (showDropped) {
+          await loadDropped();
+        }
+        await refreshDebt();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) return;
+        const msg = err instanceof Error ? err.message : 'Failed to drop task';
+        showToast(msg, 'error');
       }
-      await refreshDebt();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return;
-      const msg = err instanceof Error ? err.message : 'Failed to drop task';
-      showToast(msg, 'error');
-    }
-  };
+    });
 
   const handleDelete = async (task: Task) => {
     setMenuTaskId(null);

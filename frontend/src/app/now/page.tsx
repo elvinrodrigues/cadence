@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Block, CreateBlockPayload, Task } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
@@ -11,6 +11,7 @@ import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
+import { createInFlight } from '@/lib/inflight';
 import { Icon } from '@/components/Icon';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { LogTimeModal } from '@/components/modals/LogTimeModal';
@@ -118,16 +119,19 @@ export default function NowPage() {
         .slice(0, 3)
     : [];
 
-  const handleToggleTask = async (task: Task) => {
-    try {
-      const nextStatus = task.status === 'done' ? 'open' : 'done';
-      await api.setTaskStatus(task.id, nextStatus);
-      await Promise.all([refreshDebt(), loadData()]);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to update task';
-      showToast(msg, 'error');
-    }
-  };
+  const taskInFlight = useRef(createInFlight());
+
+  const handleToggleTask = (task: Task) =>
+    taskInFlight.current(`task:${task.id}`, async () => {
+      try {
+        const nextStatus = task.status === 'done' ? 'open' : 'done';
+        await api.setTaskStatus(task.id, nextStatus);
+        await Promise.all([refreshDebt(), loadData()]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to update task';
+        showToast(msg, 'error');
+      }
+    });
 
   const promptCreateBlock = () => {
     if (!today) return;
