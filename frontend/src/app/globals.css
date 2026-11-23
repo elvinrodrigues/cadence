@@ -793,8 +793,11 @@ button.stat:hover { background: var(--surface-3); }
   border: 1px solid var(--border-strong); background: var(--surface);
   font-size: 13px; cursor: pointer;
 }
-.chip-radio:checked + .chip-label { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); }
+.chip-radio:checked + .chip-label,
+.chip-label.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); }
 .chip-radio:focus-visible + .chip-label { box-shadow: 0 0 0 3px var(--accent-bg); }
+button.chip-label { font-family: inherit; color: inherit; }
+button.chip-label:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-bg); }
 
 .radio-list { display: flex; flex-direction: column; gap: 6px; }
 .radio-card {

@@ -221,6 +221,7 @@ export function QuickTaskModal({
               <CategoryChips
                 categories={categories}
                 prefix="quick-task-cat"
+                allowNone
                 selectedId={categoryId}
                 onChange={(id) => setCategoryId(id)}
               />

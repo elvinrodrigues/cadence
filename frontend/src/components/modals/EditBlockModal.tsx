@@ -214,6 +214,7 @@ export function EditBlockModal({
             prefix="edit-cat"
             selectedId={categoryId}
             onChange={setCategoryId}
+            allowNone={block.category_id === null}
           />
         </div>
 

@@ -140,7 +140,9 @@ interface CategoryChipsProps {
   categories: Category[];
   prefix: string;
   selectedId: number | null;
-  onChange: (id: number) => void;
+  onChange: (id: number | null) => void;
+  /** Offer a "None" chip (for things where no category is allowed, like tasks). */
+  allowNone?: boolean;
 }
 
 export function CategoryChips({
@@ -148,21 +150,36 @@ export function CategoryChips({
   prefix,
   selectedId,
   onChange,
+  allowNone = false,
 }: CategoryChipsProps) {
   const active = activeCategories(categories);
   const groups = groupByType(active).filter((g) => g.categories.length > 0);
 
   return (
     <div className="category-picker">
+      {allowNone ? (
+        <div className="category-chips">
+          <input
+            type="radio"
+            id={`${prefix}-none`}
+            name={`${prefix}-category_id`}
+            value=""
+            className="chip-radio"
+            checked={selectedId === null}
+            onChange={() => onChange(null)}
+          />
+          <label htmlFor={`${prefix}-none`} className="chip-label">
+            <span>None</span>
+          </label>
+        </div>
+      ) : null}
       {groups.map((group) => (
         <div key={group.type} className="cat-picker-group">
           <div className="cat-group-label">{group.label}</div>
           <div className="category-chips">
             {group.categories.map((cat, idx) => {
-              const isChecked =
-                selectedId !== null
-                  ? selectedId === cat.id
-                  : active.length > 0 && active[0].id === cat.id;
+              // Only the real selection is shown; nothing is checked when there is none.
+              const isChecked = selectedId === cat.id;
               return (
                 <React.Fragment key={cat.id}>
                   <input

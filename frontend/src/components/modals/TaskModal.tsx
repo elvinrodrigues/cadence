@@ -123,6 +123,7 @@ export function TaskModal({
           <CategoryChips
             categories={categories}
             prefix="task-modal-cat"
+            allowNone
             selectedId={categoryId}
             onChange={(id) => setCategoryId(id)}
           />
