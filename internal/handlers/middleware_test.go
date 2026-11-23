@@ -66,7 +66,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestRequireAuthPathRules(t *testing.T) {
-	mw := NewMiddleware(nil)
+	mw := NewMiddleware(nil, nil)
 	dummyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -94,5 +94,32 @@ func TestRequireAuthPathRules(t *testing.T) {
 	handler.ServeHTTP(rec, protectedReq)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("expected 401 for /api/blocks without cookie, got %d", rec.Code)
+	}
+}
+
+func TestIsPartnerReadable(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/api/blocks", true},
+		{"GET", "/api/blocks/week", true},
+		{"GET", "/api/tasks/12", true},
+		{"GET", "/api/settings", true},
+		{"POST", "/api/blocks", false},
+		{"PATCH", "/api/tasks/12", false},
+		{"GET", "/api/tasks/12/status", false},
+		{"GET", "/api/tasks/", false},
+		{"GET", "/api/blocks/debt", false},
+		{"GET", "/api/templates", false},
+		{"GET", "/api/habits/all", false},
+		{"GET", "/api/push/status", false},
+		{"GET", "/api/auth/me", false},
+		{"GET", "/api/blocks/", false},
+	}
+	for _, c := range cases {
+		if got := isPartnerReadable(c.method, c.path); got != c.want {
+			t.Errorf("isPartnerReadable(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+		}
 	}
 }

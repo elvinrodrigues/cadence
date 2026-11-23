@@ -21,6 +21,7 @@ func New(
 	taskH *handlers.TaskHandler,
 	pushH *handlers.PushHandler,
 	sessionRepo *repository.SessionRepository,
+	userRepo *repository.UserRepository,
 	webDir string,
 ) http.Handler {
 	mux := http.NewServeMux()
@@ -103,7 +104,7 @@ func New(
 	mux.Handle("GET /", newStaticSite(webDir))
 
 	// Middleware wrapping
-	mw := handlers.NewMiddleware(sessionRepo)
+	mw := handlers.NewMiddleware(sessionRepo, userRepo)
 
 	var handler http.Handler = mux
 	handler = mw.RequireAuth(handler)

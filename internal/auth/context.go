@@ -15,3 +15,17 @@ func UserID(ctx context.Context) int64 {
 	id, _ := ctx.Value(ctxKey{}).(int64)
 	return id
 }
+
+type viewerKey struct{}
+
+// WithPartnerView marks a request as the signed-in user (viewerID) reading their partner's
+// data read-only; UserID then returns the partner.
+func WithPartnerView(ctx context.Context, viewerID, partnerID int64) context.Context {
+	return context.WithValue(WithUserID(ctx, partnerID), viewerKey{}, viewerID)
+}
+
+// IsPartnerView reports whether the request is a read-only view of the partner's data.
+func IsPartnerView(ctx context.Context) bool {
+	id, _ := ctx.Value(viewerKey{}).(int64)
+	return id != 0
+}

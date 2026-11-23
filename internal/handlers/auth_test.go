@@ -38,7 +38,7 @@ func TestLoginWithUsername(t *testing.T) {
 	users := repository.NewUserRepository(pool)
 	cfg := &config.Config{AppEnv: "development", AuthPasswordHash: mustHash(t, "owner-legacy-pw")}
 	h := handlers.NewAuthHandler(cfg, sessions, users, handlers.NewIPRateLimiter(1000, time.Minute))
-	mw := handlers.NewMiddleware(sessions)
+	mw := handlers.NewMiddleware(sessions, users)
 
 	partner, err := users.Create(ctx, "partner", "Partner", mustHash(t, "partner-pw-123"), 1)
 	if err != nil {

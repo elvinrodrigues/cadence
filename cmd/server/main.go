@@ -103,7 +103,7 @@ func main() {
 	appHandler := router.New(
 		cfg, authHandler, categoryHandler, blockHandler,
 		templateHandler, settingsHandler, habitHandler,
-		sleepHandler, reviewHandler, taskHandler, pushHandler, sessionRepo, webDir,
+		sleepHandler, reviewHandler, taskHandler, pushHandler, sessionRepo, userRepo, webDir,
 	)
 
 	server := &http.Server{

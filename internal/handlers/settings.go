@@ -26,8 +26,21 @@ func (h *SettingsHandler) GetAll(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load settings"})
 		return
 	}
+	if auth.IsPartnerView(r.Context()) {
+		// A partner only needs the day's shape to draw the schedule; the rest stays private.
+		shown := map[string]string{}
+		for k := range partnerVisibleSettings {
+			if v, ok := settings[k]; ok {
+				shown[k] = v
+			}
+		}
+		settings = shown
+	}
 	writeJSON(w, http.StatusOK, settings)
 }
+
+// partnerVisibleSettings are the settings a partner can read (to draw the awake window).
+var partnerVisibleSettings = map[string]bool{"target_wake": true, "target_bedtime": true}
 
 var knownSettings = map[string]bool{
 	"target_wake": true, "target_bedtime": true, "close_day_time": true,
