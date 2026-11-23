@@ -24,6 +24,9 @@ interface SleepLogModalProps {
   existingLog?: SleepLog | null;
   onClose: () => void;
   onSave: (logData: LogSleepPayload) => void;
+  // View someone else's sleep (partner view): same layout, nothing editable.
+  readOnly?: boolean;
+  ownerName?: string;
 }
 
 export function SleepLogModal({
@@ -33,6 +36,8 @@ export function SleepLogModal({
   existingLog,
   onClose,
   onSave,
+  readOnly = false,
+  ownerName,
 }: SleepLogModalProps) {
   const { showToast } = useToast();
   const [bedVal, setBedVal] = useState(() =>
@@ -52,6 +57,10 @@ export function SleepLogModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) {
+      onClose();
+      return;
+    }
     const sleepDate =
       bedVal > wakeVal ? addDays(defaultDate, -1) : defaultDate;
     const sleepAt = kolkataTimeToUTC(sleepDate, bedVal);
@@ -77,7 +86,13 @@ export function SleepLogModal({
   return (
     <>
       <ModalHeader
-        title={existingLog ? 'Edit sleep' : 'Log sleep'}
+        title={
+          readOnly
+            ? `${ownerName ? `${ownerName}'s` : 'Their'} sleep`
+            : existingLog
+              ? 'Edit sleep'
+              : 'Log sleep'
+        }
         sub={`Night before ${friendlyDate(defaultDate)}`}
         onClose={onClose}
       />
@@ -93,6 +108,8 @@ export function SleepLogModal({
               className="form-input"
               value={bedVal}
               required
+              readOnly={readOnly}
+              disabled={readOnly}
               onChange={(e) => setBedVal(e.target.value)}
             />
           </div>
@@ -106,6 +123,8 @@ export function SleepLogModal({
               className="form-input"
               value={wakeVal}
               required
+              readOnly={readOnly}
+              disabled={readOnly}
               onChange={(e) => setWakeVal(e.target.value)}
             />
           </div>
@@ -123,12 +142,21 @@ export function SleepLogModal({
             value={quality}
             label="Sleep quality"
             onChange={setQuality}
+            readOnly={readOnly}
           />
         </div>
-        <ModalFooter
-          primaryLabel={existingLog ? 'Save' : 'Log sleep'}
-          onCancel={onClose}
-        />
+        {readOnly ? (
+          <div className="modal-footer">
+            <button type="button" className="btn-primary" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        ) : (
+          <ModalFooter
+            primaryLabel={existingLog ? 'Save' : 'Log sleep'}
+            onCancel={onClose}
+          />
+        )}
       </form>
     </>
   );

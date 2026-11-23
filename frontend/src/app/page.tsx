@@ -517,8 +517,11 @@ function TodayViewReady({
         targetBedtime={settings.target_bedtime || '23:30'}
         targetWake={settings.target_wake || '06:30'}
         existingLog={sleepSummary?.today_log || null}
+        readOnly={isPartnerView}
+        ownerName={partnerLabel}
         onClose={closeModal}
         onSave={async (logData: LogSleepPayload) => {
+          if (isPartnerView) return;
           try {
             await api.logSleep(logData);
             showToast('Sleep logged', 'success');
@@ -532,7 +535,7 @@ function TodayViewReady({
         }}
       />
     );
-  }, [viewDate, settings, sleepSummary, openModal, closeModal, showToast]);
+  }, [viewDate, settings, sleepSummary, openModal, closeModal, showToast, isPartnerView, partnerLabel]);
 
   const openManageHabitsModal = useCallback(async () => {
     try {

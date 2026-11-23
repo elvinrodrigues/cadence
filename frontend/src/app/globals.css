@@ -1405,3 +1405,9 @@ button.nav-item {
   cursor: default;
 }
 
+
+/* Read-only views (e.g. partner sleep): look the same, just not interactive. */
+.star-item:disabled,
+.form-input:disabled {
+  cursor: default;
+}

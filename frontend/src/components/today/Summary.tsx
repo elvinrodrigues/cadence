@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Block, Habit, Settings, SleepSummary } from '@/lib/types';
 import { formatTimeKolkata } from '@/lib/timezone';
 import {
@@ -46,8 +46,6 @@ export function Summary({
 
   const log = sleepSummary?.today_log;
   const avg = sleepSummary?.average_hours_last_7_days;
-  // Read-only (partner) view: tapping the tile reveals when they slept and woke.
-  const [showSleepTimes, setShowSleepTimes] = useState(false);
 
   let sleepTile: React.ReactNode;
   if (isFuture) {
@@ -67,22 +65,16 @@ export function Summary({
           type="button"
           className="stat"
           id="stat-sleep"
-          aria-expanded={showSleepTimes}
-          title={showSleepTimes ? 'Hide sleep times' : 'Show sleep times'}
-          onClick={() => setShowSleepTimes((v) => !v)}
+          title="See sleep and wake times"
+          onClick={onOpenSleepModal}
         >
           <div className="stat-label">Sleep</div>
           <div className={`stat-value ${under ? 'is-warn' : ''}`}>
             {log.duration_hours.toFixed(1)}h
           </div>
-          {showSleepTimes ? (
-            <div className="stat-sub">
-              Slept {formatTimeKolkata(log.sleep_at)} · woke{' '}
-              {formatTimeKolkata(log.wake_at)} · quality {log.quality}/5
-            </div>
-          ) : avg ? (
-            <div className="stat-sub">7-day avg {avg.toFixed(1)}h</div>
-          ) : null}
+          <div className="stat-sub">
+            {formatTimeKolkata(log.sleep_at)} → {formatTimeKolkata(log.wake_at)}
+          </div>
         </button>
       );
     } else {

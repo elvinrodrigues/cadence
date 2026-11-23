@@ -110,9 +110,10 @@ interface StarRatingProps {
   value: number;
   label: string;
   onChange: (val: number) => void;
+  readOnly?: boolean;
 }
 
-export function StarRating({ id, value, label, onChange }: StarRatingProps) {
+export function StarRating({ id, value, label, onChange, readOnly = false }: StarRatingProps) {
   const stars = [1, 2, 3, 4, 5];
   return (
     <div className="star-rating" id={id} role="radiogroup" aria-label={label}>
@@ -125,6 +126,7 @@ export function StarRating({ id, value, label, onChange }: StarRatingProps) {
           role="radio"
           aria-checked={v === value}
           aria-label={`${v} of 5`}
+          disabled={readOnly}
           onClick={() => onChange(v)}
         >
           ★
