@@ -57,6 +57,8 @@ func main() {
 	reviewRepo := repository.NewReviewRepository(pool)
 	taskRepo := repository.NewTaskRepository(pool)
 	pushRepo := repository.NewPushRepository(pool)
+	targetRepo := repository.NewTargetRepository(pool)
+	deadlineRepo := repository.NewDeadlineRepository(pool)
 
 	// Reminders: VAPID keys are generated once and stored in the database.
 	vapidKeys, err := notify.LoadOrCreateKeys(ctx, pushRepo)
@@ -88,6 +90,7 @@ func main() {
 	reviewHandler := handlers.NewReviewHandler(reviewRepo)
 	taskHandler := handlers.NewTaskHandler(taskRepo)
 	pushHandler := handlers.NewPushHandler(pushRepo, scheduler, vapidKeys.Public)
+	targetHandler := handlers.NewTargetHandler(targetRepo, categoryRepo, deadlineRepo)
 
 	// Web directory
 	webDir := os.Getenv("WEB_DIR")
@@ -103,7 +106,7 @@ func main() {
 	appHandler := router.New(
 		cfg, authHandler, categoryHandler, blockHandler,
 		templateHandler, settingsHandler, habitHandler,
-		sleepHandler, reviewHandler, taskHandler, pushHandler, sessionRepo, userRepo, webDir,
+		sleepHandler, reviewHandler, taskHandler, pushHandler, targetHandler, sessionRepo, userRepo, webDir,
 	)
 
 	server := &http.Server{

@@ -516,11 +516,12 @@ button.stat:hover { background: var(--surface-3); }
       "timeline reminder"
       "timeline due"
       "timeline summary"
+      "timeline targets"
       "timeline habits"
       "timeline debt"
       "timeline close"
       "timeline .";
-    grid-template-rows: auto auto auto auto auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto auto auto auto auto 1fr;
     column-gap: 28px;
     row-gap: 14px;
     align-items: start;
@@ -530,6 +531,7 @@ button.stat:hover { background: var(--surface-3); }
   .area-reminder { grid-area: reminder; }
   .area-due { grid-area: due; }
   .area-summary { grid-area: summary; }
+  .area-targets { grid-area: targets; }
   .area-habits { grid-area: habits; }
   .area-timeline { grid-area: timeline; }
   .area-debt { grid-area: debt; }
@@ -1316,6 +1318,21 @@ button.nav-item {
 }
 .partner-banner-btn:hover {
   background: var(--surface-2);
+}
+
+.today-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.today-chips-row:empty {
+  display: none;
+}
+.today-chips-row .partner-now-chip,
+.today-chips-row .countdown-chips {
+  margin-bottom: 0;
 }
 
 .partner-now-chip {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
@@ -26,7 +27,7 @@ type Store interface {
 	UserIDs(ctx context.Context) ([]int64, error)
 	Subscriptions(ctx context.Context, uid int64) ([]repository.PushSubscription, error)
 	MarkDelivered(ctx context.Context, id int64) error
-	MarkFailed(ctx context.Context, id int64, maxFailures int) error
+	MarkFailed(ctx context.Context, id int64, maxFailures int, reason string) error
 	DeleteByID(ctx context.Context, id int64) error
 	Claim(ctx context.Context, key string) (bool, error)
 	PruneLog(ctx context.Context, olderThan time.Duration) error
@@ -226,30 +227,70 @@ func (s *Scheduler) tickUser(ctx context.Context, uid int64, now time.Time) erro
 	return nil
 }
 
-// Send delivers one notification to every subscription, cleaning up dead ones.
-// It returns how many deliveries succeeded.
-func (s *Scheduler) Send(ctx context.Context, subs []repository.PushSubscription, n Notification) int {
+// Delivery is the outcome of sending one notification to one device.
+type Delivery struct {
+	SubscriptionID int64  `json:"device_id"`
+	OK             bool   `json:"ok"`
+	Removed        bool   `json:"removed"` // the push service says the device is gone
+	Error          string `json:"error,omitempty"`
+}
+
+// failureReason is a short, secret-free description of a failed push.
+func failureReason(code int, err error) string {
+	if err != nil {
+		msg := strings.ToLower(err.Error())
+		switch {
+		case strings.Contains(msg, "deadline exceeded") || strings.Contains(msg, "timeout"):
+			return "timeout"
+		case strings.Contains(msg, "no such host"):
+			return "push service not found"
+		case strings.Contains(msg, "connection refused"):
+			return "connection refused"
+		}
+		return "network error"
+	}
+	return fmt.Sprintf("push service answered %d", code)
+}
+
+// Send delivers one notification to every subscription, cleaning up dead ones and recording
+// each outcome. It returns one Delivery per subscription.
+func (s *Scheduler) Send(ctx context.Context, subs []repository.PushSubscription, n Notification) []Delivery {
 	payload, err := json.Marshal(n)
 	if err != nil {
 		log.Printf("reminders: encode %s: %v", n.Key, err)
-		return 0
+		return nil
 	}
-	sent := 0
+	out := make([]Delivery, 0, len(subs))
 	for _, sub := range subs {
 		code, err := s.Pusher.Push(ctx, sub, payload, 30*time.Minute)
+		d := Delivery{SubscriptionID: sub.ID}
 		switch {
 		case err == nil && code >= 200 && code < 300:
-			sent++
+			d.OK = true
 			_ = s.Store.MarkDelivered(ctx, sub.ID)
 		case code == http.StatusNotFound || code == http.StatusGone:
 			// The browser unsubscribed or the subscription expired.
+			d.Removed, d.Error = true, failureReason(code, nil)
 			_ = s.Store.DeleteByID(ctx, sub.ID)
 		default:
+			d.Error = failureReason(code, err)
 			log.Printf("reminders: push %s to subscription %d failed: status=%d err=%v", n.Key, sub.ID, code, err)
-			_ = s.Store.MarkFailed(ctx, sub.ID, maxFailures)
+			_ = s.Store.MarkFailed(ctx, sub.ID, maxFailures, d.Error)
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// Delivered counts successful deliveries.
+func Delivered(ds []Delivery) int {
+	n := 0
+	for _, d := range ds {
+		if d.OK {
+			n++
 		}
 	}
-	return sent
+	return n
 }
 
 // applyTemplatesOnce applies recurring templates to this week and next week, once per IST day.

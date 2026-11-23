@@ -29,7 +29,7 @@ func NewCategoryRepository(pool *pgxpool.Pool) *CategoryRepository {
 
 func (r *CategoryRepository) List(ctx context.Context, uid int64) ([]models.Category, error) {
 	query := `
-		SELECT id, name, color, type, private, archived, sort_order, created_at, updated_at
+		SELECT id, name, color, type, private, archived, sort_order, created_at, updated_at, weekly_target_min
 		FROM categories
 		WHERE user_id = $1
 		ORDER BY archived ASC, sort_order ASC, name ASC
@@ -43,7 +43,7 @@ func (r *CategoryRepository) List(ctx context.Context, uid int64) ([]models.Cate
 	var categories []models.Category
 	for rows.Next() {
 		var c models.Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.Type, &c.Private, &c.Archived, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.Type, &c.Private, &c.Archived, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt, &c.WeeklyTargetMin); err != nil {
 			return nil, fmt.Errorf("failed to scan category: %w", err)
 		}
 		categories = append(categories, c)
@@ -57,12 +57,12 @@ func (r *CategoryRepository) List(ctx context.Context, uid int64) ([]models.Cate
 
 func (r *CategoryRepository) GetByID(ctx context.Context, uid, id int64) (*models.Category, error) {
 	query := `
-		SELECT id, name, color, type, private, archived, sort_order, created_at, updated_at
+		SELECT id, name, color, type, private, archived, sort_order, created_at, updated_at, weekly_target_min
 		FROM categories
 		WHERE id = $1 AND user_id = $2
 	`
 	var c models.Category
-	err := r.pool.QueryRow(ctx, query, id, uid).Scan(&c.ID, &c.Name, &c.Color, &c.Type, &c.Private, &c.Archived, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, id, uid).Scan(&c.ID, &c.Name, &c.Color, &c.Type, &c.Private, &c.Archived, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt, &c.WeeklyTargetMin)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -95,9 +95,9 @@ func (r *CategoryRepository) Update(ctx context.Context, uid int64, c *models.Ca
 		UPDATE categories
 		SET name = $1, color = $2, type = $3, private = $4, archived = $5, sort_order = $6, updated_at = $7
 		WHERE id = $8 AND user_id = $9
-		RETURNING created_at, updated_at
+		RETURNING created_at, updated_at, weekly_target_min
 	`
-	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, c.Type, c.Private, c.Archived, c.SortOrder, now, c.ID, uid).Scan(&c.CreatedAt, &c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, c.Type, c.Private, c.Archived, c.SortOrder, now, c.ID, uid).Scan(&c.CreatedAt, &c.UpdatedAt, &c.WeeklyTargetMin)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -128,6 +128,20 @@ func (r *CategoryRepository) Delete(ctx context.Context, uid, id int64) error {
 			return err
 		}
 		return ErrCategoryInUse
+	}
+	return nil
+}
+
+// SetWeeklyTarget sets or clears (nil) a category's weekly target in minutes.
+func (r *CategoryRepository) SetWeeklyTarget(ctx context.Context, uid, id int64, minutes *int) error {
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE categories SET weekly_target_min = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
+		minutes, id, uid)
+	if err != nil {
+		return fmt.Errorf("failed to set weekly target: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

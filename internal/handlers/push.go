@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"cadence/internal/auth"
@@ -102,8 +104,97 @@ func (h *PushHandler) Test(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no devices have reminders turned on", "code": "NO_DEVICES"})
 		return
 	}
-	sent := h.scheduler.Send(r.Context(), subs, notify.Notification{
+	results := h.scheduler.Send(r.Context(), subs, notify.Notification{
 		Title: "Reminders are on", Body: "This is how Cadence will nudge you.", URL: "/settings", Tag: "test",
 	})
-	writeJSON(w, http.StatusOK, map[string]int{"devices": len(subs), "sent": sent})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"devices": len(subs), "sent": notify.Delivered(results), "results": results,
+	})
+}
+
+// deviceView is a device as the Settings screen shows it.
+type deviceView struct {
+	repository.PushDevice
+	Label  string `json:"label"`
+	Status string `json:"status"` // ok | pending | failing
+}
+
+// deviceStatus: failing when the latest attempt failed, ok after a delivery, pending before any attempt.
+func deviceStatus(d repository.PushDevice) string {
+	switch {
+	case d.LastFailureAt != nil && (d.LastSuccessAt == nil || d.LastFailureAt.After(*d.LastSuccessAt)):
+		return "failing"
+	case d.LastSuccessAt != nil:
+		return "ok"
+	default:
+		return "pending"
+	}
+}
+
+// DeviceLabel turns a user agent into a short name such as "Chrome · Android".
+func DeviceLabel(ua string) string {
+	browser := "Browser"
+	switch {
+	case strings.Contains(ua, "SamsungBrowser"):
+		browser = "Samsung Internet"
+	case strings.Contains(ua, "Edg/"):
+		browser = "Edge"
+	case strings.Contains(ua, "OPR/"):
+		browser = "Opera"
+	case strings.Contains(ua, "Firefox/") || strings.Contains(ua, "FxiOS"):
+		browser = "Firefox"
+	case strings.Contains(ua, "Chrome/") || strings.Contains(ua, "CriOS"):
+		browser = "Chrome"
+	case strings.Contains(ua, "Safari/"):
+		browser = "Safari"
+	}
+	os := ""
+	switch {
+	case strings.Contains(ua, "Android"):
+		os = "Android"
+	case strings.Contains(ua, "iPhone"), strings.Contains(ua, "iPad"):
+		os = "iOS"
+	case strings.Contains(ua, "Windows"):
+		os = "Windows"
+	case strings.Contains(ua, "Mac OS X"), strings.Contains(ua, "Macintosh"):
+		os = "macOS"
+	case strings.Contains(ua, "Linux"):
+		os = "Linux"
+	}
+	if os == "" {
+		return browser
+	}
+	return browser + " · " + os
+}
+
+// Devices handles GET /api/push/devices: the signed-in user's devices and whether reminders reach them.
+func (h *PushHandler) Devices(w http.ResponseWriter, r *http.Request) {
+	devices, err := h.repo.Devices(r.Context(), auth.UserID(r.Context()))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load devices"})
+		return
+	}
+	out := make([]deviceView, 0, len(devices))
+	for _, d := range devices {
+		out = append(out, deviceView{PushDevice: d, Label: DeviceLabel(d.UserAgent), Status: deviceStatus(d)})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// DeleteDevice handles DELETE /api/push/devices/{id}: stop sending reminders to one of your devices.
+func (h *PushHandler) DeleteDevice(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid device id"})
+		return
+	}
+	if err := h.repo.DeleteDevice(r.Context(), auth.UserID(r.Context()), id); err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to remove device"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

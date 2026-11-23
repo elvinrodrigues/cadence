@@ -39,14 +39,33 @@ func TestPushRepository(t *testing.T) {
 		t.Errorf("claim first=%v second=%v, want true then false", first, second)
 	}
 
-	// Repeated failures remove the subscription.
+	// A delivery is recorded on the device.
+	if err := repo.MarkDelivered(ctx, subs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	devs, err := repo.Devices(ctx, 1)
+	if err != nil || len(devs) != 1 || devs[0].LastSuccessAt == nil || devs[0].LastAttemptAt == nil || devs[0].LastError != "" {
+		t.Fatalf("expected a recorded delivery, got %+v err=%v", devs, err)
+	}
+	if devs[0].EndpointID != repository.HashToken(subs[0].Endpoint) || devs[0].Host == "" {
+		t.Errorf("device should carry the endpoint hash and host, got %+v", devs[0])
+	}
+
+	// Repeated failures are recorded with a reason, then remove the subscription.
 	for i := 0; i < 4; i++ {
-		_ = repo.MarkFailed(ctx, subs[0].ID, 5)
+		_ = repo.MarkFailed(ctx, subs[0].ID, 5, "push service answered 500")
 	}
-	if left, _ := repo.Subscriptions(ctx, 1); len(left) != 1 {
-		t.Fatalf("subscription removed too early")
+	devs, _ = repo.Devices(ctx, 1)
+	if len(devs) != 1 || devs[0].FailureCount != 4 || devs[0].LastFailureAt == nil || devs[0].LastError != "push service answered 500" {
+		t.Fatalf("subscription removed too early or failure not recorded: %+v", devs)
 	}
-	_ = repo.MarkFailed(ctx, subs[0].ID, 5)
+	if other, _ := repo.Devices(ctx, 2); len(other) != 0 {
+		t.Errorf("another user must not see this device")
+	}
+	if err := repo.DeleteDevice(ctx, 2, subs[0].ID); err != repository.ErrNotFound {
+		t.Errorf("another user must not delete this device, got %v", err)
+	}
+	_ = repo.MarkFailed(ctx, subs[0].ID, 5, "timeout")
 	if left, _ := repo.Subscriptions(ctx, 1); len(left) != 0 {
 		t.Errorf("subscription should be removed after 5 failures")
 	}

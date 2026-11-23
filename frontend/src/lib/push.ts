@@ -174,3 +174,23 @@ export async function disableReminders(): Promise<boolean> {
     return false;
   }
 }
+
+// pushEndpointId matches the server's endpoint_id (sha256 hex of the endpoint URL),
+// so the device list can mark "This device" without sending the endpoint anywhere.
+export async function pushEndpointId(endpoint: string): Promise<string> {
+  const bytes = new TextEncoder().encode(endpoint);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+// currentEndpointId is this browser's endpoint_id, or null when it has no subscription.
+export async function currentEndpointId(): Promise<string | null> {
+  try {
+    const sub = await getDeviceSubscription();
+    return sub ? await pushEndpointId(sub.endpoint) : null;
+  } catch {
+    return null;
+  }
+}

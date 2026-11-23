@@ -34,6 +34,8 @@ var partnerReadable = map[string]bool{
 	"/api/review/day":      true,
 	"/api/review/week":     true,
 	"/api/settings":        true, // filtered to display-only keys by the settings handler
+	"/api/targets":         true,
+	"/api/deadlines":       true,
 }
 
 func isPartnerReadable(method, path string) bool {

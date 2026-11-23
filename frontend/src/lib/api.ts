@@ -26,6 +26,10 @@ import {
   PushStatusResponse,
   PushSubscriptionPayload,
   PushTestResponse,
+  PushDevice,
+  WeekTargets,
+  Deadline,
+  DeadlinePayload,
   SetActualPayload,
   WeekSummary,
 } from './types';
@@ -367,4 +371,40 @@ export const api = {
     apiRequest<PushTestResponse>('/api/push/test', {
       method: 'POST',
     }),
+  getPushDevices: () => apiRequest<PushDevice[]>('/api/push/devices'),
+  deletePushDevice: (id: number) =>
+    apiRequest<{ ok: boolean }>(`/api/push/devices/${id}`, { method: 'DELETE' }),
+
+  // Weekly targets (progress for the week containing `date`, default this week)
+  getTargets: (date?: string, view?: ViewAs) =>
+    apiRequest<WeekTargets>(
+      viewPath(
+        date ? `/api/targets?week=${encodeURIComponent(date)}` : '/api/targets',
+        view
+      )
+    ),
+  // minutes: weekly target in minutes, or null to remove it
+  setCategoryTarget: (categoryId: number, minutes: number | null) =>
+    apiRequest<Category>(`/api/categories/${categoryId}/target`, {
+      method: 'PUT',
+      body: JSON.stringify({ weekly_target_min: minutes }),
+    }),
+
+  // Deadlines / countdowns (upcoming from today; all=true includes past ones)
+  getDeadlines: (all = false, view?: ViewAs) =>
+    apiRequest<Deadline[]>(
+      viewPath(all ? '/api/deadlines?all=1' : '/api/deadlines', view)
+    ),
+  createDeadline: (d: DeadlinePayload) =>
+    apiRequest<Deadline>('/api/deadlines', {
+      method: 'POST',
+      body: JSON.stringify(d),
+    }),
+  updateDeadline: (id: number, d: DeadlinePayload) =>
+    apiRequest<Deadline>(`/api/deadlines/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(d),
+    }),
+  deleteDeadline: (id: number) =>
+    apiRequest<{ ok: boolean }>(`/api/deadlines/${id}`, { method: 'DELETE' }),
 };

@@ -14,9 +14,11 @@ import {
   Settings,
   SleepSummary,
   Task,
+  WeekTargets,
 } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { addDays, dateInKolkata, getCurrentISTClock, istHour, tomorrowOf } from '@/lib/timezone';
+import { remindersBroken } from '@/lib/targets';
 import {
   blockState,
   logPrefill,
@@ -55,6 +57,9 @@ import { SkipReasonModal } from '@/components/modals/SkipReasonModal';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
 import { WhatDidYouDoModal } from '@/components/modals/WhatDidYouDoModal';
 import { ReminderPromptCard } from '@/components/today/ReminderPromptCard';
+import { RemindersBrokenCard } from '@/components/today/RemindersBrokenCard';
+import { WeekTargetsCard } from '@/components/today/WeekTargetsCard';
+import { CountdownChips } from '@/components/CountdownChips';
 import { CheckInModal } from '@/components/modals/CheckInModal';
 import { RoutineModal } from '@/components/modals/RoutineModal';
 import { displayTitle } from '@/lib/privacy';
@@ -96,6 +101,8 @@ function TodayViewReady({
   const [openTasks, setOpenTasks] = useState<Task[]>([]);
   const [openBlockIds, setOpenBlockIds] = useState<Set<number>>(new Set());
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [weekTargets, setWeekTargets] = useState<WeekTargets | null>(null);
+  const [devicesBroken, setDevicesBroken] = useState(false);
   const handledCheckinRef = useRef<string | null>(null);
   const handledRoutineRef = useRef<string | null>(null);
   const [morningDismissed, setMorningDismissed] = useState(false);
@@ -136,6 +143,23 @@ function TodayViewReady({
     [onSetViewDate, syncDayInURL]
   );
 
+  // Check reminders health once on mount for own view
+  useEffect(() => {
+    if (isPartnerView) return;
+    let active = true;
+    api
+      .getPushDevices()
+      .then((devs) => {
+        if (active && devs && remindersBroken(devs)) {
+          setDevicesBroken(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isPartnerView]);
+
   // Fetch data for viewDate
   const loadDayData = useCallback(async () => {
     try {
@@ -147,6 +171,7 @@ function TodayViewReady({
         fetchedPinned,
         fetchedOpen,
         fetchedSettings,
+        fetchedTargets,
       ] = await Promise.all([
         api.getBlocksForDate(viewDate, view),
         api.getHabits(viewDate, view).catch(() => []),
@@ -157,6 +182,7 @@ function TodayViewReady({
         view === 'partner'
           ? api.getSettings('partner').catch(() => null)
           : Promise.resolve(null),
+        api.getTargets(viewDate, view).catch(() => null),
       ]);
       setBlocks(fetchedBlocks || []);
       setHabits(fetchedHabits || []);
@@ -165,6 +191,7 @@ function TodayViewReady({
       setPinnedTasks(fetchedPinned || []);
       setOpenTasks(fetchedOpen || []);
       setPartnerSettings(fetchedSettings);
+      setWeekTargets(fetchedTargets);
       setDataLoaded(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
@@ -184,8 +211,9 @@ function TodayViewReady({
       view === 'partner'
         ? api.getSettings('partner').catch(() => null)
         : Promise.resolve(null),
+      api.getTargets(viewDate, view).catch(() => null),
     ])
-      .then(([b, h, s, r, p, o, setts]) => {
+      .then(([b, h, s, r, p, o, setts, tgts]) => {
         if (!active) return;
         setBlocks(b || []);
         setHabits(h || []);
@@ -194,6 +222,7 @@ function TodayViewReady({
         setPinnedTasks(p || []);
         setOpenTasks(o || []);
         setPartnerSettings(setts);
+        setWeekTargets(tgts);
         setDataLoaded(true);
       })
       .catch((err) => {
@@ -817,14 +846,17 @@ function TodayViewReady({
         readOnly={isPartnerView}
       />
 
-      {partner && !isPartnerView && viewDate === today ? (
-        <PartnerNowChip
-          partnerLabel={partnerLabel}
-          today={today}
-          now={now}
-          onOpenPartnerView={() => setView('partner')}
-        />
-      ) : null}
+      <div className="today-chips-row">
+        {partner && !isPartnerView && viewDate === today ? (
+          <PartnerNowChip
+            partnerLabel={partnerLabel}
+            today={today}
+            now={now}
+            onOpenPartnerView={() => setView('partner')}
+          />
+        ) : null}
+        <CountdownChips today={today} view={view} isPartnerView={isPartnerView} />
+      </div>
 
       <div className="today-grid">
         {showMorningCard ? (
@@ -871,6 +903,7 @@ function TodayViewReady({
 
         {!isPartnerView ? (
           <div className="area-reminder" id="reminder-prompt-wrapper">
+            {devicesBroken ? <RemindersBrokenCard /> : null}
             <ReminderPromptCard />
           </div>
         ) : null}
@@ -903,6 +936,15 @@ function TodayViewReady({
             onOpenSleepModal={openSleepModal}
           />
         </div>
+
+        {weekTargets && (weekTargets.targets.length > 0 || !isPartnerView) ? (
+          <div className="area-targets" id="week-targets-wrapper">
+            <WeekTargetsCard
+              weekTargets={weekTargets}
+              isPartnerView={isPartnerView}
+            />
+          </div>
+        ) : null}
 
         <div className="area-habits" id="habits-widget-container">
           <HabitsWidget

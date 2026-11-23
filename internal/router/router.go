@@ -20,6 +20,7 @@ func New(
 	reviewH *handlers.ReviewHandler,
 	taskH *handlers.TaskHandler,
 	pushH *handlers.PushHandler,
+	targetH *handlers.TargetHandler,
 	sessionRepo *repository.SessionRepository,
 	userRepo *repository.UserRepository,
 	webDir string,
@@ -81,6 +82,14 @@ func New(
 	mux.HandleFunc("POST /api/push/subscriptions", pushH.Subscribe)
 	mux.HandleFunc("DELETE /api/push/subscriptions", pushH.Unsubscribe)
 	mux.HandleFunc("POST /api/push/test", pushH.Test)
+	mux.HandleFunc("GET /api/targets", targetH.Week)
+	mux.HandleFunc("PUT /api/categories/{id}/target", targetH.SetCategoryTarget)
+	mux.HandleFunc("GET /api/deadlines", targetH.ListDeadlines)
+	mux.HandleFunc("POST /api/deadlines", targetH.CreateDeadline)
+	mux.HandleFunc("PUT /api/deadlines/{id}", targetH.UpdateDeadline)
+	mux.HandleFunc("DELETE /api/deadlines/{id}", targetH.DeleteDeadline)
+	mux.HandleFunc("GET /api/push/devices", pushH.Devices)
+	mux.HandleFunc("DELETE /api/push/devices/{id}", pushH.DeleteDevice)
 
 	// Block endpoints
 	mux.HandleFunc("GET /api/blocks", blockH.List)

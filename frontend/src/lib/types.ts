@@ -99,6 +99,7 @@ export interface Category {
   sort_order: number;
   created_at: string;
   updated_at: string;
+  weekly_target_min?: number | null;
 }
 
 export interface Habit {
@@ -274,9 +275,71 @@ export interface PushStatusResponse {
   devices: number;
 }
 
+export interface PushDelivery {
+  device_id: number;
+  ok: boolean;
+  removed: boolean;
+  error?: string;
+}
+
 export interface PushTestResponse {
   devices: number;
   sent: number;
+  results?: PushDelivery[];
+}
+
+// ok = last attempt delivered; pending = nothing sent yet; failing = last attempt failed.
+export type PushDeviceStatus = 'ok' | 'pending' | 'failing';
+
+export interface PushDevice {
+  id: number;
+  endpoint_id: string; // sha256 hex of the endpoint (see pushEndpointId in lib/push.ts)
+  host: string;
+  user_agent: string;
+  label: string; // e.g. "Chrome · Android"
+  status: PushDeviceStatus;
+  created_at: string;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  failure_count: number;
+  last_error: string;
+}
+
+export interface TargetProgress {
+  category_id: number;
+  name: string;
+  color: string;
+  private: boolean;
+  target_min: number;
+  done_min: number;
+  planned_min: number;
+  remaining_min: number;
+  expected_min: number;
+  behind_pace: boolean;
+}
+
+export interface WeekTargets {
+  week_start: string;
+  week_end: string;
+  days_left: number;
+  targets: TargetProgress[];
+}
+
+export interface Deadline {
+  id: number;
+  title: string;
+  date: string; // YYYY-MM-DD (IST)
+  category_id: number | null;
+  category_name?: string | null;
+  category_color?: string | null;
+  created_at: string;
+}
+
+export interface DeadlinePayload {
+  title: string;
+  date: string;
+  category_id: number | null;
 }
 
 export interface SetActualPayload {

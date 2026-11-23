@@ -31,15 +31,18 @@ var ValidCategoryTypes = map[string]bool{
 }
 
 type Category struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	Color     string    `json:"color"`
-	Type      string    `json:"type"`
-	Private   bool      `json:"private"`
-	Archived  bool      `json:"archived"`
-	SortOrder int       `json:"sort_order"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Color     string `json:"color"`
+	Type      string `json:"type"`
+	Private   bool   `json:"private"`
+	Archived  bool   `json:"archived"`
+	SortOrder int    `json:"sort_order"`
+	// WeeklyTargetMin is the weekly time goal in minutes (nil = none). Set via its own endpoint,
+	// so editing a category never clears it.
+	WeeklyTargetMin *int      `json:"weekly_target_min"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 func (c *Category) Validate() error {

@@ -20,7 +20,8 @@ type fakeStore struct {
 	failed    []int64
 	delivered []int64
 	hasSleep  bool
-	users     []int64         // defaults to just user 1
+	reasons   map[int64]string
+	users     []int64        // defaults to just user 1
 	asked     map[int64]bool // users whose blocks/facts were read
 }
 
@@ -42,8 +43,12 @@ func (f *fakeStore) MarkDelivered(_ context.Context, id int64) error {
 	f.delivered = append(f.delivered, id)
 	return nil
 }
-func (f *fakeStore) MarkFailed(_ context.Context, id int64, _ int) error {
+func (f *fakeStore) MarkFailed(_ context.Context, id int64, _ int, reason string) error {
 	f.failed = append(f.failed, id)
+	if f.reasons == nil {
+		f.reasons = map[int64]string{}
+	}
+	f.reasons[id] = reason
 	return nil
 }
 func (f *fakeStore) DeleteByID(_ context.Context, id int64) error {
@@ -123,6 +128,9 @@ func TestTickSendsOnceAndCleansUp(t *testing.T) {
 	}
 	if len(store.failed) != 1 || store.failed[0] != 3 {
 		t.Errorf("failed = %v, want [3]", store.failed)
+	}
+	if store.reasons[3] != "timeout" {
+		t.Errorf("failure reason = %q, want timeout", store.reasons[3])
 	}
 
 	// The same reminder is never sent twice.
@@ -225,5 +233,23 @@ func TestTickRunsPerUser(t *testing.T) {
 	}
 	if store.asked[2] {
 		t.Errorf("user 2 has no devices; their blocks should not be loaded")
+	}
+}
+
+func TestFailureReason(t *testing.T) {
+	cases := []struct {
+		code int
+		err  error
+		want string
+	}{
+		{500, nil, "push service answered 500"},
+		{0, errors.New("Post \"https://x\": context deadline exceeded"), "timeout"},
+		{0, errors.New("dial tcp: lookup x: no such host"), "push service not found"},
+		{0, errors.New("something odd"), "network error"},
+	}
+	for _, c := range cases {
+		if got := failureReason(c.code, c.err); got != c.want {
+			t.Errorf("failureReason(%d, %v) = %q, want %q", c.code, c.err, got, c.want)
+		}
 	}
 }

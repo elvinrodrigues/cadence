@@ -9,6 +9,7 @@ import {
   Task,
   Template,
   WeekResponse,
+  WeekTargets,
 } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { addDays, formatDateFriendly, getMondayOfWeek } from '@/lib/timezone';
@@ -19,6 +20,8 @@ import { useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
 import { Icon } from '@/components/Icon';
 import { WeekSummary } from '@/components/week/WeekSummary';
+import { WeekTargetsRow } from '@/components/week/WeekTargetsRow';
+import { CountdownChips } from '@/components/CountdownChips';
 import { DayColumn } from '@/components/week/DayColumn';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { ManageTemplatesModal } from '@/components/modals/ManageTemplatesModal';
@@ -49,6 +52,7 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
   });
   const [tasks, setTasks] = useState<Task[]>([]);
   const [openBlockIds, setOpenBlockIds] = useState<Set<number>>(new Set());
+  const [weekTargets, setWeekTargets] = useState<WeekTargets | null>(null);
 
   const handleToggleBoth = () => {
     setBothMode((prev) => {
@@ -63,16 +67,18 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
   const loadWeekData = useCallback(async () => {
     try {
       const isBoth = Boolean(bothMode && partner && view === 'me');
-      const [data, tasksData, pData] = await Promise.all([
+      const [data, tasksData, pData, targetsData] = await Promise.all([
         api.getWeekBlocks(weekStartDate, view),
         api.getTasks({ status: 'all' }, view).catch(() => []),
         isBoth
           ? api.getWeekBlocks(weekStartDate, 'partner').catch(() => null)
           : Promise.resolve(null),
+        api.getTargets(weekStartDate, view).catch(() => null),
       ]);
       setWeekData(data);
       setTasks(tasksData || []);
       setPartnerWeekData(pData);
+      setWeekTargets(targetsData);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       const message =
@@ -90,12 +96,14 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
       isBoth
         ? api.getWeekBlocks(weekStartDate, 'partner').catch(() => null)
         : Promise.resolve(null),
+      api.getTargets(weekStartDate, view).catch(() => null),
     ])
-      .then(([data, tasksData, pData]) => {
+      .then(([data, tasksData, pData, targetsData]) => {
         if (active) {
           setWeekData(data);
           setTasks(tasksData || []);
           setPartnerWeekData(pData);
+          setWeekTargets(targetsData);
         }
       })
       .catch((err) => {
@@ -356,6 +364,10 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
       </div>
 
       <WeekSummary blocks={allBlocks} now={now} />
+
+      <WeekTargetsRow weekTargets={weekTargets} />
+
+      <CountdownChips today={today} view={view} isPartnerView={isPartnerView} />
 
       <div id="week-grid-container" className="week-grid">
         {(weekData?.days || []).map((day) => {

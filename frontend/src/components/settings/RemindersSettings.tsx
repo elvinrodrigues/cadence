@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Settings } from '@/lib/types';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Settings, PushDevice } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import {
   pushSupport,
@@ -9,13 +9,37 @@ import {
   enableReminders,
   disableReminders,
   PushSupport,
+  currentEndpointId,
 } from '@/lib/push';
 import { useToast } from '@/components/providers/ToastProvider';
+import {
+  TIMEZONE,
+  dateInKolkata,
+  formatTimeKolkata,
+  getTodayDateString,
+} from '@/lib/timezone';
 
 interface RemindersSettingsProps {
   settings: Settings;
   isLoaded: boolean;
   onRefreshSettings: () => Promise<void>;
+}
+
+function formatLastReminder(iso: string): string {
+  const time = formatTimeKolkata(iso);
+  const dateKolkata = dateInKolkata(iso);
+  const todayKolkata = getTodayDateString();
+  if (dateKolkata === todayKolkata) {
+    return `Last reminder ${time}`;
+  }
+  const [y, m, d] = dateKolkata.split('-').map(Number);
+  const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const dayMonth = new Intl.DateTimeFormat('en-IN', {
+    timeZone: TIMEZONE,
+    day: 'numeric',
+    month: 'short',
+  }).format(dateObj);
+  return `Last reminder ${dayMonth}, ${time}`;
 }
 
 export function RemindersSettings({
@@ -31,6 +55,10 @@ export function RemindersSettings({
   const [deviceCount, setDeviceCount] = useState(0);
   const [deviceLoading, setDeviceLoading] = useState(false);
   const [testing, setTesting] = useState(false);
+
+  // Push devices
+  const [devices, setDevices] = useState<PushDevice[]>([]);
+  const [thisEndpointId, setThisEndpointId] = useState<string | null>(null);
 
   // Form state
   const [blockStart, setBlockStart] = useState(
@@ -61,7 +89,20 @@ export function RemindersSettings({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Check device capabilities and subscription status after hydration
+  const loadDevices = useCallback(async () => {
+    try {
+      const [devs, epId] = await Promise.all([
+        api.getPushDevices().catch(() => []),
+        currentEndpointId().catch(() => null),
+      ]);
+      setDevices(devs || []);
+      setThisEndpointId(epId);
+    } catch {
+      // Fall back gracefully
+    }
+  }, []);
+
+  // Check device capabilities, subscription status, and devices list after hydration
   useEffect(() => {
     let active = true;
 
@@ -88,11 +129,12 @@ export function RemindersSettings({
     };
 
     checkDevice();
+    loadDevices();
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadDevices]);
 
   const handleTurnOn = async () => {
     setDeviceLoading(true);
@@ -115,6 +157,7 @@ export function RemindersSettings({
       }
       const statusRes = await api.getPushStatus().catch(() => ({ devices: 0 }));
       setDeviceCount(statusRes.devices || 0);
+      await loadDevices();
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Failed to turn on reminders';
@@ -132,6 +175,7 @@ export function RemindersSettings({
       setIsSubscribed(false);
       const statusRes = await api.getPushStatus().catch(() => ({ devices: 0 }));
       setDeviceCount(statusRes.devices || 0);
+      await loadDevices();
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Failed to turn off reminders';
@@ -144,8 +188,18 @@ export function RemindersSettings({
   const handleSendTest = async () => {
     setTesting(true);
     try {
-      await api.testPush();
-      showToast('Test sent', 'success');
+      const res = await api.testPush();
+      if (res.results && res.results.length > 0) {
+        const delivered = res.results.filter((r) => r.ok).length;
+        const total = res.results.length;
+        showToast(
+          `Sent to ${delivered} of ${total} ${total === 1 ? 'device' : 'devices'}`,
+          delivered > 0 ? 'success' : 'warning'
+        );
+      } else {
+        showToast('Test sent', 'success');
+      }
+      await loadDevices();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       const msg =
@@ -153,6 +207,25 @@ export function RemindersSettings({
       showToast(msg, 'error');
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleRemoveDevice = async (id: number) => {
+    if (!window.confirm('Remove this device from reminders?')) return;
+    try {
+      await api.deletePushDevice(id);
+      showToast('Device removed', 'success');
+      await loadDevices();
+      const statusRes = await api.getPushStatus().catch(() => ({ devices: 0 }));
+      setDeviceCount(statusRes.devices || 0);
+      const sub = await getDeviceSubscription();
+      setIsSubscribed(Boolean(sub));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      showToast(
+        err instanceof Error ? err.message : 'Failed to remove device',
+        'error'
+      );
     }
   };
 
@@ -318,6 +391,133 @@ export function RemindersSettings({
               </button>
             ) : null}
           </div>
+        </div>
+
+        {/* Devices list below the existing controls */}
+        <div
+          style={{
+            marginTop: '16px',
+            paddingTop: '14px',
+            borderTop: '1px solid var(--border)',
+          }}
+        >
+          <div
+            style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              color: 'var(--text-3)',
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              marginBottom: '8px',
+            }}
+          >
+            Devices
+          </div>
+          {devices.length === 0 ? (
+            <div style={{ fontSize: '13px', color: 'var(--text-3)' }}>
+              No device gets reminders yet.
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              {devices.map((d) => (
+                <div
+                  key={d.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    padding: '6px 0',
+                    borderBottom: '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '13.5px',
+                          fontWeight: 500,
+                          color: 'var(--text)',
+                        }}
+                      >
+                        {d.label}
+                      </span>
+                      {thisEndpointId && d.endpoint_id === thisEndpointId ? (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 600,
+                            padding: '1px 6px',
+                            borderRadius: 'var(--radius-full)',
+                            background: 'var(--surface-2)',
+                            color: 'var(--text-2)',
+                            border: '1px solid var(--border)',
+                          }}
+                        >
+                          This device
+                        </span>
+                      ) : null}
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '12px',
+                        color: 'var(--text-2)',
+                        marginTop: '2px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor:
+                            d.status === 'ok'
+                              ? 'var(--success)'
+                              : d.status === 'pending'
+                              ? 'var(--warning)'
+                              : 'var(--danger)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span>
+                        {d.status === 'ok'
+                          ? d.last_success_at
+                            ? formatLastReminder(d.last_success_at)
+                            : 'Last reminder —'
+                          : d.status === 'pending'
+                          ? 'Nothing sent yet'
+                          : `Failing · ${d.failure_count} tries${d.last_error ? ` · ${d.last_error}` : ''}`}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    style={{ flexShrink: 0 }}
+                    onClick={() => handleRemoveDevice(d.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

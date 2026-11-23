@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -88,15 +89,24 @@ func (r *PushRepository) Subscriptions(ctx context.Context, uid int64) ([]PushSu
 }
 
 func (r *PushRepository) MarkDelivered(ctx context.Context, id int64) error {
-	_, err := r.pool.Exec(ctx, `UPDATE push_subscriptions SET failure_count = 0, last_success_at = NOW() WHERE id = $1`, id)
+	_, err := r.pool.Exec(ctx, `
+		UPDATE push_subscriptions
+		SET failure_count = 0, last_success_at = NOW(), last_attempt_at = NOW(), last_error = ''
+		WHERE id = $1`, id)
 	return err
 }
 
-// MarkFailed counts a failed delivery and removes the subscription after repeated failures.
-func (r *PushRepository) MarkFailed(ctx context.Context, id int64, maxFailures int) error {
+// MarkFailed records a failed delivery (with a short reason) and removes the subscription
+// after repeated failures.
+func (r *PushRepository) MarkFailed(ctx context.Context, id int64, maxFailures int, reason string) error {
+	if len(reason) > 120 {
+		reason = reason[:120]
+	}
 	var failures int
-	err := r.pool.QueryRow(ctx,
-		`UPDATE push_subscriptions SET failure_count = failure_count + 1 WHERE id = $1 RETURNING failure_count`, id,
+	err := r.pool.QueryRow(ctx, `
+		UPDATE push_subscriptions
+		SET failure_count = failure_count + 1, last_attempt_at = NOW(), last_failure_at = NOW(), last_error = $2
+		WHERE id = $1 RETURNING failure_count`, id, reason,
 	).Scan(&failures)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -106,6 +116,59 @@ func (r *PushRepository) MarkFailed(ctx context.Context, id int64, maxFailures i
 	}
 	if failures >= maxFailures {
 		return r.DeleteByID(ctx, id)
+	}
+	return nil
+}
+
+// PushDevice is one of a user's devices with its delivery health (no secrets).
+type PushDevice struct {
+	ID            int64      `json:"id"`
+	EndpointID    string     `json:"endpoint_id"` // sha256 of the endpoint, so a browser can recognise itself
+	Host          string     `json:"host"`
+	UserAgent     string     `json:"user_agent"`
+	CreatedAt     time.Time  `json:"created_at"`
+	LastAttemptAt *time.Time `json:"last_attempt_at"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+	LastFailureAt *time.Time `json:"last_failure_at"`
+	FailureCount  int        `json:"failure_count"`
+	LastError     string     `json:"last_error"`
+}
+
+// Devices lists a user's devices with their delivery health.
+func (r *PushRepository) Devices(ctx context.Context, uid int64) ([]PushDevice, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, endpoint, user_agent, created_at, last_attempt_at, last_success_at, last_failure_at,
+		       failure_count, last_error
+		FROM push_subscriptions WHERE user_id = $1 ORDER BY id`, uid)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list devices: %w", err)
+	}
+	defer rows.Close()
+	devices := []PushDevice{}
+	for rows.Next() {
+		var d PushDevice
+		var endpoint string
+		if err := rows.Scan(&d.ID, &endpoint, &d.UserAgent, &d.CreatedAt, &d.LastAttemptAt, &d.LastSuccessAt,
+			&d.LastFailureAt, &d.FailureCount, &d.LastError); err != nil {
+			return nil, fmt.Errorf("failed to scan device: %w", err)
+		}
+		d.EndpointID = HashToken(endpoint)
+		if u, err := url.Parse(endpoint); err == nil {
+			d.Host = u.Host
+		}
+		devices = append(devices, d)
+	}
+	return devices, rows.Err()
+}
+
+// DeleteDevice removes one of the user's own devices.
+func (r *PushRepository) DeleteDevice(ctx context.Context, uid, id int64) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM push_subscriptions WHERE id = $1 AND user_id = $2`, id, uid)
+	if err != nil {
+		return fmt.Errorf("failed to delete device: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

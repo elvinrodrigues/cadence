@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Category, Settings } from '@/lib/types';
 import { CATEGORY_TYPES } from '@/lib/categories';
 import { api, ApiError } from '@/lib/api';
@@ -10,6 +10,7 @@ import { useModal } from '@/components/providers/ModalProvider';
 import { Icon } from '@/components/Icon';
 import { CategoryModal } from '@/components/modals/CategoryModal';
 import { RemindersSettings } from '@/components/settings/RemindersSettings';
+import { CountdownsSettings } from '@/components/settings/CountdownsSettings';
 
 interface DaySettingsFormProps {
   settings: Settings;
@@ -126,6 +127,99 @@ function DaySettingsForm({ settings, isLoaded, onSave }: DaySettingsFormProps) {
   );
 }
 
+interface CategoryTargetInputProps {
+  category: Category;
+  onSaved: () => Promise<void>;
+}
+
+function CategoryTargetInput({ category, onSaved }: CategoryTargetInputProps) {
+  const { showToast } = useToast();
+  const initialHours =
+    category.weekly_target_min != null && category.weekly_target_min > 0
+      ? (category.weekly_target_min / 60).toString()
+      : '';
+  const [val, setVal] = useState(initialHours);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const h =
+      category.weekly_target_min != null && category.weekly_target_min > 0
+        ? (category.weekly_target_min / 60).toString()
+        : '';
+    setVal(h);
+  }, [category.weekly_target_min]);
+
+  const handleSave = async () => {
+    if (saving) return;
+    const trimmed = val.trim();
+    let targetMin: number | null = null;
+    if (trimmed !== '') {
+      const parsed = parseFloat(trimmed);
+      if (isNaN(parsed) || parsed < 0.25 || parsed > 112) {
+        showToast('Weekly target must be between 0.25 and 112 hours', 'error');
+        return;
+      }
+      targetMin = Math.round(parsed * 60);
+    }
+
+    const currentMin = category.weekly_target_min ?? null;
+    if (targetMin === currentMin) {
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await api.setCategoryTarget(category.id, targetMin);
+      showToast('Target saved', 'success');
+      await onSaved();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      showToast(
+        err instanceof Error ? err.message : 'Failed to save target',
+        'error'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.currentTarget.blur();
+    }
+  };
+
+  return (
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+      <label htmlFor={`cat-target-${category.id}`} className="sr-only">
+        Weekly target for {category.name} in hours
+      </label>
+      <input
+        id={`cat-target-${category.id}`}
+        type="number"
+        step="0.5"
+        min="0.25"
+        max="112"
+        placeholder="—"
+        className="form-input"
+        style={{
+          width: '64px',
+          height: '28px',
+          padding: '0 6px',
+          fontSize: '12px',
+          textAlign: 'right',
+        }}
+        value={val}
+        disabled={saving}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={handleSave}
+        onKeyDown={handleKeyDown}
+      />
+      <span style={{ fontSize: '11px', color: 'var(--text-3)' }}>h/wk</span>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const {
     settings,
@@ -133,6 +227,7 @@ export default function SettingsPage() {
     refreshSettings,
     categories,
     refreshCategories,
+    today,
   } = useAppData();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
@@ -263,6 +358,10 @@ export default function SettingsPage() {
                         ) : null}
                       </span>
                     </div>
+                    <CategoryTargetInput
+                      category={cat}
+                      onSaved={refreshCategories}
+                    />
                     <div style={{ display: 'flex', gap: '6px' }}>
                       <button
                         type="button"
@@ -329,6 +428,10 @@ export default function SettingsPage() {
           ) : null}
         </div>
       </section>
+
+      {today ? (
+        <CountdownsSettings categories={categories} today={today} />
+      ) : null}
     </div>
   );
 }
