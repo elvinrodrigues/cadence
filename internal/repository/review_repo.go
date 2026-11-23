@@ -24,7 +24,7 @@ func NewReviewRepository(pool *pgxpool.Pool) *ReviewRepository {
 // CloseDay records or re-submits a daily review.
 // It counts remaining planned blocks for that day and records count_unresolved,
 // leaving leftover planned blocks in place as visual red debt.
-func (r *ReviewRepository) CloseDay(ctx context.Context, review *models.DailyReview) error {
+func (r *ReviewRepository) CloseDay(ctx context.Context, uid int64, review *models.DailyReview) error {
 	now := time.Now().UTC()
 	review.ClosedAt = now
 
@@ -43,10 +43,10 @@ func (r *ReviewRepository) CloseDay(ctx context.Context, review *models.DailyRev
 	unresolvedQuery := `
 		SELECT COUNT(*)
 		FROM blocks
-		WHERE start_at >= $1 AND start_at < $2 AND status = $3
+		WHERE start_at >= $1 AND start_at < $2 AND status = $3 AND user_id = $4
 	`
 	var unresolvedCount int
-	err = tx.QueryRow(ctx, unresolvedQuery, startUTC, endUTC, models.StatusPlanned).Scan(&unresolvedCount)
+	err = tx.QueryRow(ctx, unresolvedQuery, startUTC, endUTC, models.StatusPlanned, uid).Scan(&unresolvedCount)
 	if err != nil {
 		return fmt.Errorf("failed to count unresolved blocks: %w", err)
 	}
@@ -54,8 +54,8 @@ func (r *ReviewRepository) CloseDay(ctx context.Context, review *models.DailyRev
 
 	upsertQuery := `
 		INSERT INTO daily_reviews (
-			date, rating, wins, misses, count_unresolved, closed_at, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $6, $6)
+			date, rating, wins, misses, count_unresolved, closed_at, created_at, updated_at, user_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $6, $6, $7)
 		ON CONFLICT (user_id, date) DO UPDATE SET
 			rating = EXCLUDED.rating,
 			wins = EXCLUDED.wins,
@@ -68,7 +68,7 @@ func (r *ReviewRepository) CloseDay(ctx context.Context, review *models.DailyRev
 	err = tx.QueryRow(
 		ctx, upsertQuery,
 		review.Date, review.Rating, review.Wins, review.Misses,
-		review.CountUnresolved, now,
+		review.CountUnresolved, now, uid,
 	).Scan(&review.CreatedAt, &review.UpdatedAt)
 
 	if err != nil {
@@ -79,14 +79,14 @@ func (r *ReviewRepository) CloseDay(ctx context.Context, review *models.DailyRev
 }
 
 // GetByDate retrieves the daily review for a date.
-func (r *ReviewRepository) GetByDate(ctx context.Context, dateStr string) (*models.DailyReview, error) {
+func (r *ReviewRepository) GetByDate(ctx context.Context, uid int64, dateStr string) (*models.DailyReview, error) {
 	query := `
 		SELECT date::text, rating, wins, misses, count_unresolved, closed_at, created_at, updated_at
 		FROM daily_reviews
-		WHERE date = $1
+		WHERE date = $1 AND user_id = $2
 	`
 	var rev models.DailyReview
-	err := r.pool.QueryRow(ctx, query, dateStr).Scan(
+	err := r.pool.QueryRow(ctx, query, dateStr, uid).Scan(
 		&rev.Date, &rev.Rating, &rev.Wins, &rev.Misses,
 		&rev.CountUnresolved, &rev.ClosedAt, &rev.CreatedAt, &rev.UpdatedAt,
 	)

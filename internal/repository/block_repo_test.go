@@ -96,7 +96,7 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 		EndAt:   now.Add(-2 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, debtBlock); err != nil {
+	if err := repo.Create(ctx, 1, debtBlock); err != nil {
 		t.Fatalf("failed to create debt block: %v", err)
 	}
 
@@ -107,7 +107,7 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 		EndAt:   now.Add(-4 * time.Hour),
 		Status:  models.StatusDone,
 	}
-	if err := repo.Create(ctx, doneBlock); err != nil {
+	if err := repo.Create(ctx, 1, doneBlock); err != nil {
 		t.Fatalf("failed to create done block: %v", err)
 	}
 
@@ -120,7 +120,7 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 		Status:     models.StatusSkipped,
 		SkipReason: &skipReason,
 	}
-	if err := repo.Create(ctx, skippedBlock); err != nil {
+	if err := repo.Create(ctx, 1, skippedBlock); err != nil {
 		t.Fatalf("failed to create skipped block: %v", err)
 	}
 
@@ -131,12 +131,12 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 		EndAt:   now.Add(3 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, futureBlock); err != nil {
+	if err := repo.Create(ctx, 1, futureBlock); err != nil {
 		t.Fatalf("failed to create future block: %v", err)
 	}
 
 	// Check Debt Count
-	debtCount, err := repo.GetDebtCount(ctx, now)
+	debtCount, err := repo.GetDebtCount(ctx, 1, now)
 	if err != nil {
 		t.Fatalf("GetDebtCount error: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 	}
 
 	// Check Debt Blocks list
-	debtList, err := repo.GetDebtBlocks(ctx, now)
+	debtList, err := repo.GetDebtBlocks(ctx, 1, now)
 	if err != nil {
 		t.Fatalf("GetDebtBlocks error: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 
 	// Test Move Limit on futureBlock
 	// Move 1
-	m1, err := repo.Move(ctx, futureBlock.ID, now.Add(4*time.Hour), now.Add(5*time.Hour))
+	m1, err := repo.Move(ctx, 1, futureBlock.ID, now.Add(4*time.Hour), now.Add(5*time.Hour))
 	if err != nil {
 		t.Fatalf("first move failed: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 	}
 
 	// Move 2
-	m2, err := repo.Move(ctx, futureBlock.ID, now.Add(6*time.Hour), now.Add(7*time.Hour))
+	m2, err := repo.Move(ctx, 1, futureBlock.ID, now.Add(6*time.Hour), now.Add(7*time.Hour))
 	if err != nil {
 		t.Fatalf("second move failed: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 	}
 
 	// Move 3 (must fail atomically with ErrMaxMovesExceeded)
-	_, err = repo.Move(ctx, futureBlock.ID, now.Add(8*time.Hour), now.Add(9*time.Hour))
+	_, err = repo.Move(ctx, 1, futureBlock.ID, now.Add(8*time.Hour), now.Add(9*time.Hour))
 	if err == nil {
 		t.Fatalf("expected 3rd move to fail with ErrMaxMovesExceeded")
 	}
@@ -204,7 +204,7 @@ func TestConcurrentMoveLimit(t *testing.T) {
 		Status:    models.StatusPlanned,
 		MoveCount: 1,
 	}
-	if err := repo.Create(ctx, b); err != nil {
+	if err := repo.Create(ctx, 1, b); err != nil {
 		t.Fatalf("failed to create block: %v", err)
 	}
 
@@ -218,7 +218,7 @@ func TestConcurrentMoveLimit(t *testing.T) {
 		slotOffset := time.Duration(i+3) * time.Hour
 		go func(offset time.Duration) {
 			defer wg.Done()
-			_, err := repo.Move(ctx, b.ID, now.Add(offset), now.Add(offset+time.Hour))
+			_, err := repo.Move(ctx, 1, b.ID, now.Add(offset), now.Add(offset+time.Hour))
 			if err == nil {
 				atomic.AddInt32(&successCount, 1)
 			} else if errors.Is(err, models.ErrMaxMovesExceeded) {
@@ -242,7 +242,7 @@ func TestConcurrentMoveLimit(t *testing.T) {
 	}
 
 	// Final verification in DB: move_count must be exactly 2
-	finalBlock, err := repo.GetByID(ctx, b.ID)
+	finalBlock, err := repo.GetByID(ctx, 1, b.ID)
 	if err != nil {
 		t.Fatalf("failed to fetch final block: %v", err)
 	}
@@ -270,12 +270,12 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 		Status:    models.StatusPlanned,
 		MoveCount: 0,
 	}
-	if err := repo.Create(ctx, b); err != nil {
+	if err := repo.Create(ctx, 1, b); err != nil {
 		t.Fatalf("failed to create block: %v", err)
 	}
 
 	// Move 1 while >24h away: FREE, move_count remains 0
-	m1, err := repo.Move(ctx, b.ID, now.Add(75*time.Hour), now.Add(77*time.Hour))
+	m1, err := repo.Move(ctx, 1, b.ID, now.Add(75*time.Hour), now.Add(77*time.Hour))
 	if err != nil {
 		t.Fatalf("early move 1 failed: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 	}
 
 	// Move 2 while >24h away: FREE, move_count remains 0
-	m2, err := repo.Move(ctx, b.ID, now.Add(80*time.Hour), now.Add(82*time.Hour))
+	m2, err := repo.Move(ctx, 1, b.ID, now.Add(80*time.Hour), now.Add(82*time.Hour))
 	if err != nil {
 		t.Fatalf("early move 2 failed: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 
 	// Now move block into a slot that is within 24 hours of now (e.g. 5 hours away)
 	// That move itself was early (>24h from original 80h start), so move_count remains 0
-	m3, err := repo.Move(ctx, b.ID, now.Add(5*time.Hour), now.Add(7*time.Hour))
+	m3, err := repo.Move(ctx, 1, b.ID, now.Add(5*time.Hour), now.Add(7*time.Hour))
 	if err != nil {
 		t.Fatalf("move to today failed: %v", err)
 	}
@@ -303,7 +303,7 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 	}
 
 	// Now the block starts in 5 hours (<= 24h away). Moving it now counts against the limit!
-	m4, err := repo.Move(ctx, b.ID, now.Add(8*time.Hour), now.Add(10*time.Hour))
+	m4, err := repo.Move(ctx, 1, b.ID, now.Add(8*time.Hour), now.Add(10*time.Hour))
 	if err != nil {
 		t.Fatalf("late move 1 failed: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 	}
 
 	// Second late move: move_count goes 1 -> 2
-	m5, err := repo.Move(ctx, b.ID, now.Add(12*time.Hour), now.Add(14*time.Hour))
+	m5, err := repo.Move(ctx, 1, b.ID, now.Add(12*time.Hour), now.Add(14*time.Hour))
 	if err != nil {
 		t.Fatalf("late move 2 failed: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 	}
 
 	// Third late move: MUST fail with ErrMaxMovesExceeded
-	_, err = repo.Move(ctx, b.ID, now.Add(15*time.Hour), now.Add(17*time.Hour))
+	_, err = repo.Move(ctx, 1, b.ID, now.Add(15*time.Hour), now.Add(17*time.Hour))
 	if err == nil {
 		t.Fatalf("expected 3rd late move to fail with ErrMaxMovesExceeded")
 	}
@@ -349,7 +349,7 @@ func TestDeleteBlockAtomicTombstone(t *testing.T) {
 		EndTime:   "08:00",
 		Active:    true,
 	}
-	if err := templateRepo.Create(ctx, tmpl); err != nil {
+	if err := templateRepo.Create(ctx, 1, tmpl); err != nil {
 		t.Fatalf("failed to create template: %v", err)
 	}
 
@@ -364,17 +364,17 @@ func TestDeleteBlockAtomicTombstone(t *testing.T) {
 		TemplateID:   &tmpl.ID,
 		TemplateDate: &tDate,
 	}
-	if err := blockRepo.Create(ctx, b); err != nil {
+	if err := blockRepo.Create(ctx, 1, b); err != nil {
 		t.Fatalf("failed to create block: %v", err)
 	}
 
 	// Delete block in one atomic transaction
-	if err := blockRepo.Delete(ctx, b.ID); err != nil {
+	if err := blockRepo.Delete(ctx, 1, b.ID); err != nil {
 		t.Fatalf("failed to delete block: %v", err)
 	}
 
 	// 1. Assert block no longer exists in blocks table
-	_, err := blockRepo.GetByID(ctx, b.ID)
+	_, err := blockRepo.GetByID(ctx, 1, b.ID)
 	if !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("expected ErrNotFound for deleted block, got: %v", err)
 	}
@@ -408,11 +408,11 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 		EndAt:   now.Add(-1 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, pastBlock); err != nil {
+	if err := repo.Create(ctx, 1, pastBlock); err != nil {
 		t.Fatalf("failed creating past block: %v", err)
 	}
 	ageBlock(t, pool, pastBlock.ID)
-	err := repo.Delete(ctx, pastBlock.ID)
+	err := repo.Delete(ctx, 1, pastBlock.ID)
 	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
 		t.Errorf("expected ErrCannotDeleteNearOrPastBlock for past block, got: %v", err)
 	}
@@ -424,11 +424,11 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 		EndAt:   now.Add(11 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, nearBlock); err != nil {
+	if err := repo.Create(ctx, 1, nearBlock); err != nil {
 		t.Fatalf("failed creating near block: %v", err)
 	}
 	ageBlock(t, pool, nearBlock.ID)
-	err = repo.Delete(ctx, nearBlock.ID)
+	err = repo.Delete(ctx, 1, nearBlock.ID)
 	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
 		t.Errorf("expected ErrCannotDeleteNearOrPastBlock for imminent block, got: %v", err)
 	}
@@ -440,11 +440,11 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 		EndAt:   now.Add(25 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, boundaryBlock); err != nil {
+	if err := repo.Create(ctx, 1, boundaryBlock); err != nil {
 		t.Fatalf("failed creating boundary block: %v", err)
 	}
 	ageBlock(t, pool, boundaryBlock.ID)
-	err = repo.Delete(ctx, boundaryBlock.ID)
+	err = repo.Delete(ctx, 1, boundaryBlock.ID)
 	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
 		t.Errorf("expected ErrCannotDeleteNearOrPastBlock at 24h boundary, got: %v", err)
 	}
@@ -456,15 +456,15 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 		EndAt:   now.Add(26 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, futureBlock); err != nil {
+	if err := repo.Create(ctx, 1, futureBlock); err != nil {
 		t.Fatalf("failed creating future block: %v", err)
 	}
-	if err := repo.Delete(ctx, futureBlock.ID); err != nil {
+	if err := repo.Delete(ctx, 1, futureBlock.ID); err != nil {
 		t.Fatalf("expected future block > 24h to delete freely, got: %v", err)
 	}
 
 	// Verify block is deleted
-	_, err = repo.GetByID(ctx, futureBlock.ID)
+	_, err = repo.GetByID(ctx, 1, futureBlock.ID)
 	if !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("expected ErrNotFound for deleted future block, got: %v", err)
 	}
@@ -497,28 +497,28 @@ func TestBlockDeleteGraceWindow(t *testing.T) {
 		EndAt:   now.Add(-1 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, mistake); err != nil {
+	if err := repo.Create(ctx, 1, mistake); err != nil {
 		t.Fatalf("failed creating block: %v", err)
 	}
-	if err := repo.Delete(ctx, mistake.ID); err != nil {
+	if err := repo.Delete(ctx, 1, mistake.ID); err != nil {
 		t.Fatalf("expected freshly created block to be deletable, got: %v", err)
 	}
 
 	// A template block gets no grace window, even when just created.
 	var tplID int64
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO block_templates (title, weekdays, start_time, end_time) VALUES ('Routine', '{1,2,3,4,5,6,7}', '09:00', '10:00') RETURNING id`,
+		`INSERT INTO block_templates (user_id, title, weekdays, start_time, end_time) VALUES (1, 'Routine', '{1,2,3,4,5,6,7}', '09:00', '10:00') RETURNING id`,
 	).Scan(&tplID); err != nil {
 		t.Fatalf("failed creating template: %v", err)
 	}
 	var templated int64
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO blocks (title, start_at, end_at, template_id, template_date) VALUES ('Routine', $1, $2, $3, $4::date) RETURNING id`,
+		`INSERT INTO blocks (user_id, title, start_at, end_at, template_id, template_date) VALUES (1, 'Routine', $1, $2, $3, $4::date) RETURNING id`,
 		now.Add(1*time.Hour), now.Add(2*time.Hour), tplID, now.Format("2006-01-02"),
 	).Scan(&templated); err != nil {
 		t.Fatalf("failed creating template block: %v", err)
 	}
-	if err := repo.Delete(ctx, templated); !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
+	if err := repo.Delete(ctx, 1, templated); !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
 		t.Errorf("expected template block to stay protected, got: %v", err)
 	}
 }
@@ -540,7 +540,7 @@ func TestUpdateRejectsTimeChange(t *testing.T) {
 		EndAt:   now.Add(3 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, b); err != nil {
+	if err := repo.Create(ctx, 1, b); err != nil {
 		t.Fatalf("failed to create block: %v", err)
 	}
 
@@ -548,22 +548,22 @@ func TestUpdateRejectsTimeChange(t *testing.T) {
 	moved := *b
 	moved.StartAt = now.Add(5 * time.Hour)
 	moved.EndAt = now.Add(6 * time.Hour)
-	if err := repo.Update(ctx, &moved); !errors.Is(err, models.ErrTimeChangeRequiresMove) {
+	if err := repo.Update(ctx, 1, &moved); !errors.Is(err, models.ErrTimeChangeRequiresMove) {
 		t.Fatalf("expected ErrTimeChangeRequiresMove, got %v", err)
 	}
 
 	// Editing other fields with unchanged times still works (round-tripped through the DB).
-	stored, err := repo.GetByID(ctx, b.ID)
+	stored, err := repo.GetByID(ctx, 1, b.ID)
 	if err != nil {
 		t.Fatalf("failed to reload block: %v", err)
 	}
 	stored.Title = "Deep Work: API design"
 	stored.Note = "focus on auth"
-	if err := repo.Update(ctx, stored); err != nil {
+	if err := repo.Update(ctx, 1, stored); err != nil {
 		t.Fatalf("expected update with unchanged times to succeed, got %v", err)
 	}
 
-	after, err := repo.GetByID(ctx, b.ID)
+	after, err := repo.GetByID(ctx, 1, b.ID)
 	if err != nil {
 		t.Fatalf("failed to reload block: %v", err)
 	}
@@ -577,7 +577,7 @@ func TestUpdateRejectsTimeChange(t *testing.T) {
 	// Missing block still reports not found.
 	missing := *stored
 	missing.ID = 999999
-	if err := repo.Update(ctx, &missing); !errors.Is(err, repository.ErrNotFound) {
+	if err := repo.Update(ctx, 1, &missing); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("expected ErrNotFound for missing block, got %v", err)
 	}
 }
@@ -599,12 +599,12 @@ func TestSkipNoteStoredAndClearedOnUndo(t *testing.T) {
 		EndAt:   now.Add(-1 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := repo.Create(ctx, b); err != nil {
+	if err := repo.Create(ctx, 1, b); err != nil {
 		t.Fatalf("failed creating block: %v", err)
 	}
 
 	reason := models.SkipReasonOther
-	got, err := repo.UpdateStatus(ctx, b.ID, models.StatusSkipped, &reason, "Friend's birthday dinner")
+	got, err := repo.UpdateStatus(ctx, 1, b.ID, models.StatusSkipped, &reason, "Friend's birthday dinner")
 	if err != nil {
 		t.Fatalf("skip failed: %v", err)
 	}
@@ -612,7 +612,7 @@ func TestSkipNoteStoredAndClearedOnUndo(t *testing.T) {
 		t.Errorf("expected skip note to be stored, got %q", got.SkipNote)
 	}
 
-	got, err = repo.UpdateStatus(ctx, b.ID, models.StatusPlanned, nil, "ignored")
+	got, err = repo.UpdateStatus(ctx, 1, b.ID, models.StatusPlanned, nil, "ignored")
 	if err != nil {
 		t.Fatalf("undo failed: %v", err)
 	}

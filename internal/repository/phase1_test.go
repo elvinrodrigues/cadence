@@ -17,7 +17,7 @@ func TestSeededCategoriesHaveTypes(t *testing.T) {
 	}
 	defer cleanup()
 
-	cats, err := repository.NewCategoryRepository(pool).List(context.Background())
+	cats, err := repository.NewCategoryRepository(pool).List(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("list categories: %v", err)
 	}
@@ -68,25 +68,25 @@ func TestCategoryCreateDuplicateAndDeleteInUse(t *testing.T) {
 	blockRepo := repository.NewBlockRepository(pool)
 
 	c := &models.Category{Name: "Reading", Color: "#123456", Type: models.CategoryLeisure}
-	if err := catRepo.Create(ctx, c); err != nil {
+	if err := catRepo.Create(ctx, 1, c); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	got, err := catRepo.GetByID(ctx, c.ID)
+	got, err := catRepo.GetByID(ctx, 1, c.ID)
 	if err != nil || got.Type != models.CategoryLeisure {
 		t.Fatalf("expected leisure category, got %+v err=%v", got, err)
 	}
 
 	dup := &models.Category{Name: "Reading", Color: "#654321", Type: models.CategoryFocus}
-	if err := catRepo.Create(ctx, dup); !errors.Is(err, repository.ErrDuplicateName) {
+	if err := catRepo.Create(ctx, 1, dup); !errors.Is(err, repository.ErrDuplicateName) {
 		t.Errorf("expected ErrDuplicateName, got %v", err)
 	}
 
 	// Unused category deletes.
 	unused := &models.Category{Name: "Temp", Color: "#000000", Type: models.CategoryRest}
-	if err := catRepo.Create(ctx, unused); err != nil {
+	if err := catRepo.Create(ctx, 1, unused); err != nil {
 		t.Fatalf("create unused: %v", err)
 	}
-	if err := catRepo.Delete(ctx, unused.ID); err != nil {
+	if err := catRepo.Delete(ctx, 1, unused.ID); err != nil {
 		t.Errorf("expected unused category to delete, got %v", err)
 	}
 
@@ -96,21 +96,21 @@ func TestCategoryCreateDuplicateAndDeleteInUse(t *testing.T) {
 	if err := b.Validate(); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	if err := blockRepo.Create(ctx, b); err != nil {
+	if err := blockRepo.Create(ctx, 1, b); err != nil {
 		t.Fatalf("create block: %v", err)
 	}
-	if err := catRepo.Delete(ctx, c.ID); !errors.Is(err, repository.ErrCategoryInUse) {
+	if err := catRepo.Delete(ctx, 1, c.ID); !errors.Is(err, repository.ErrCategoryInUse) {
 		t.Errorf("expected ErrCategoryInUse, got %v", err)
 	}
-	if err := catRepo.Delete(ctx, 999999); !errors.Is(err, repository.ErrNotFound) {
+	if err := catRepo.Delete(ctx, 1, 999999); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("expected ErrNotFound for missing category, got %v", err)
 	}
 
 	c.Archived = true
-	if err := catRepo.Update(ctx, c); err != nil {
+	if err := catRepo.Update(ctx, 1, c); err != nil {
 		t.Fatalf("archive: %v", err)
 	}
-	got, _ = catRepo.GetByID(ctx, c.ID)
+	got, _ = catRepo.GetByID(ctx, 1, c.ID)
 	if !got.Archived {
 		t.Errorf("expected category archived")
 	}
@@ -146,10 +146,10 @@ func TestLoggedBlockRules(t *testing.T) {
 	if err := b.CheckLoggedTiming(now); err != nil {
 		t.Fatalf("past logged block rejected: %v", err)
 	}
-	if err := repo.Create(ctx, b); err != nil {
+	if err := repo.Create(ctx, 1, b); err != nil {
 		t.Fatalf("create logged: %v", err)
 	}
-	got, err := repo.GetByID(ctx, b.ID)
+	got, err := repo.GetByID(ctx, 1, b.ID)
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestLoggedBlockRules(t *testing.T) {
 	}
 
 	// Logged blocks never count as debt.
-	debt, err := repo.GetDebtCount(ctx, now)
+	debt, err := repo.GetDebtCount(ctx, 1, now)
 	if err != nil || debt != 0 {
 		t.Errorf("expected no debt, got %d err=%v", debt, err)
 	}
@@ -169,26 +169,26 @@ func TestLoggedBlockRules(t *testing.T) {
 	// Times of a logged block can be corrected through Update.
 	got.StartAt = now.Add(-4 * time.Hour)
 	got.EndAt = now.Add(-2 * time.Hour)
-	if err := repo.Update(ctx, got); err != nil {
+	if err := repo.Update(ctx, 1, got); err != nil {
 		t.Fatalf("update logged times: %v", err)
 	}
 	// ...but not into the future.
 	future := *got
 	future.EndAt = now.Add(time.Hour)
-	if err := repo.Update(ctx, &future); !errors.Is(err, models.ErrLoggedInFuture) {
+	if err := repo.Update(ctx, 1, &future); !errors.Is(err, models.ErrLoggedInFuture) {
 		t.Errorf("expected ErrLoggedInFuture, got %v", err)
 	}
 
 	// Status changes and moves are planned-only.
-	if _, err := repo.UpdateStatus(ctx, b.ID, models.StatusSkipped, strPtr(models.SkipReasonTired), ""); !errors.Is(err, models.ErrLoggedBlock) {
+	if _, err := repo.UpdateStatus(ctx, 1, b.ID, models.StatusSkipped, strPtr(models.SkipReasonTired), ""); !errors.Is(err, models.ErrLoggedBlock) {
 		t.Errorf("expected ErrLoggedBlock from UpdateStatus, got %v", err)
 	}
-	if _, err := repo.Move(ctx, b.ID, now.Add(time.Hour), now.Add(2*time.Hour)); !errors.Is(err, models.ErrLoggedBlock) {
+	if _, err := repo.Move(ctx, 1, b.ID, now.Add(time.Hour), now.Add(2*time.Hour)); !errors.Is(err, models.ErrLoggedBlock) {
 		t.Errorf("expected ErrLoggedBlock from Move, got %v", err)
 	}
 
 	// Logged blocks can be deleted even though they are in the past.
-	if err := repo.Delete(ctx, b.ID); err != nil {
+	if err := repo.Delete(ctx, 1, b.ID); err != nil {
 		t.Errorf("expected logged block delete to succeed, got %v", err)
 	}
 

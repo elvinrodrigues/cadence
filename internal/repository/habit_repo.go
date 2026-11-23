@@ -22,7 +22,7 @@ func NewHabitRepository(pool *pgxpool.Pool) *HabitRepository {
 }
 
 // Create inserts a new habit, enforcing the max 5 active limit inside a transaction with an advisory lock.
-func (r *HabitRepository) Create(ctx context.Context, name string) (*models.Habit, error) {
+func (r *HabitRepository) Create(ctx context.Context, uid int64, name string) (*models.Habit, error) {
 	h := &models.Habit{Name: name}
 	if err := h.Validate(); err != nil {
 		return nil, err
@@ -41,7 +41,7 @@ func (r *HabitRepository) Create(ctx context.Context, name string) (*models.Habi
 	}
 
 	var activeCount int
-	err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM habits WHERE active = true").Scan(&activeCount)
+	err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM habits WHERE active = true AND user_id = $1", uid).Scan(&activeCount)
 	if err != nil {
 		return nil, fmt.Errorf("failed to count active habits: %w", err)
 	}
@@ -51,11 +51,11 @@ func (r *HabitRepository) Create(ctx context.Context, name string) (*models.Habi
 	}
 
 	query := `
-		INSERT INTO habits (name, active, created_at, updated_at)
-		VALUES ($1, true, $2, $2)
+		INSERT INTO habits (name, active, created_at, updated_at, user_id)
+		VALUES ($1, true, $2, $2, $3)
 		RETURNING id, active, created_at, updated_at
 	`
-	err = tx.QueryRow(ctx, query, h.Name, now).Scan(&h.ID, &h.Active, &h.CreatedAt, &h.UpdatedAt)
+	err = tx.QueryRow(ctx, query, h.Name, now, uid).Scan(&h.ID, &h.Active, &h.CreatedAt, &h.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("failed to insert habit: %w", err)
 	}
@@ -68,11 +68,11 @@ func (r *HabitRepository) Create(ctx context.Context, name string) (*models.Habi
 }
 
 // Deactivate sets active = false (no hard DELETE, keeping logs history).
-func (r *HabitRepository) Deactivate(ctx context.Context, id int64) error {
+func (r *HabitRepository) Deactivate(ctx context.Context, uid, id int64) error {
 	now := time.Now().UTC()
-	query := `UPDATE habits SET active = false, updated_at = $1 WHERE id = $2 RETURNING id`
+	query := `UPDATE habits SET active = false, updated_at = $1 WHERE id = $2 AND user_id = $3 RETURNING id`
 	var updatedID int64
-	err := r.pool.QueryRow(ctx, query, now, id).Scan(&updatedID)
+	err := r.pool.QueryRow(ctx, query, now, id, uid).Scan(&updatedID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -83,7 +83,7 @@ func (r *HabitRepository) Deactivate(ctx context.Context, id int64) error {
 }
 
 // Activate reactivates a habit, enforcing the max 5 active limit with an advisory lock.
-func (r *HabitRepository) Activate(ctx context.Context, id int64) error {
+func (r *HabitRepository) Activate(ctx context.Context, uid, id int64) error {
 	now := time.Now().UTC()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -97,7 +97,7 @@ func (r *HabitRepository) Activate(ctx context.Context, id int64) error {
 
 	// Verify habit exists
 	var currentlyActive bool
-	err = tx.QueryRow(ctx, "SELECT active FROM habits WHERE id = $1", id).Scan(&currentlyActive)
+	err = tx.QueryRow(ctx, "SELECT active FROM habits WHERE id = $1 AND user_id = $2", id, uid).Scan(&currentlyActive)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -109,7 +109,7 @@ func (r *HabitRepository) Activate(ctx context.Context, id int64) error {
 	}
 
 	var activeCount int
-	err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM habits WHERE active = true AND id != $1", id).Scan(&activeCount)
+	err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM habits WHERE active = true AND id != $1 AND user_id = $2", id, uid).Scan(&activeCount)
 	if err != nil {
 		return fmt.Errorf("failed to count active habits: %w", err)
 	}
@@ -118,7 +118,7 @@ func (r *HabitRepository) Activate(ctx context.Context, id int64) error {
 		return models.ErrMaxActiveHabitsExceeded
 	}
 
-	_, err = tx.Exec(ctx, "UPDATE habits SET active = true, updated_at = $1 WHERE id = $2", now, id)
+	_, err = tx.Exec(ctx, "UPDATE habits SET active = true, updated_at = $1 WHERE id = $2 AND user_id = $3", now, id, uid)
 	if err != nil {
 		return fmt.Errorf("failed to activate habit: %w", err)
 	}
@@ -128,9 +128,9 @@ func (r *HabitRepository) Activate(ctx context.Context, id int64) error {
 
 // SetDone idempotently sets a habit's completion status for a local date string (YYYY-MM-DD).
 // Rejects future dates and dates before the habit's created date in Asia/Kolkata IST.
-func (r *HabitRepository) SetDone(ctx context.Context, habitID int64, dateStr string, done bool) error {
+func (r *HabitRepository) SetDone(ctx context.Context, uid, habitID int64, dateStr string, done bool) error {
 	var createdAt time.Time
-	err := r.pool.QueryRow(ctx, "SELECT created_at FROM habits WHERE id = $1", habitID).Scan(&createdAt)
+	err := r.pool.QueryRow(ctx, "SELECT created_at FROM habits WHERE id = $1 AND user_id = $2", habitID, uid).Scan(&createdAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -162,14 +162,14 @@ func (r *HabitRepository) SetDone(ctx context.Context, habitID int64, dateStr st
 }
 
 // ListWithStatus returns all active habits decorated with completion status for asOfDateStr, streak, and hit rate.
-func (r *HabitRepository) ListWithStatus(ctx context.Context, asOfDateStr string) ([]models.Habit, error) {
+func (r *HabitRepository) ListWithStatus(ctx context.Context, uid int64, asOfDateStr string) ([]models.Habit, error) {
 	query := `
 		SELECT id, name, active, created_at, updated_at
 		FROM habits
-		WHERE active = true
+		WHERE active = true AND user_id = $1
 		ORDER BY id ASC
 	`
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.pool.Query(ctx, query, uid)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list habits: %w", err)
 	}
@@ -229,13 +229,14 @@ func (r *HabitRepository) ListWithStatus(ctx context.Context, asOfDateStr string
 }
 
 // ListAll returns all habits (active and inactive) for habit management.
-func (r *HabitRepository) ListAll(ctx context.Context) ([]models.Habit, error) {
+func (r *HabitRepository) ListAll(ctx context.Context, uid int64) ([]models.Habit, error) {
 	query := `
 		SELECT id, name, active, created_at, updated_at
 		FROM habits
+		WHERE user_id = $1
 		ORDER BY active DESC, id ASC
 	`
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.pool.Query(ctx, query, uid)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list all habits: %w", err)
 	}

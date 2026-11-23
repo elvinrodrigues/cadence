@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"cadence/internal/auth"
 	"cadence/internal/models"
 	"cadence/internal/repository"
 	"cadence/internal/timezone"
@@ -38,14 +39,14 @@ func (h *SleepHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	targetSleep := 8.0
 	if h.settingsRepo != nil {
-		awake := h.settingsRepo.GetAwakeHours(r.Context())
+		awake := h.settingsRepo.GetAwakeHours(r.Context(), auth.UserID(r.Context()))
 		targetSleep = 24.0 - awake
 		if targetSleep <= 0 {
 			targetSleep = 8.0
 		}
 	}
 
-	log, err := h.repo.GetByDate(r.Context(), dateStr)
+	log, err := h.repo.GetByDate(r.Context(), auth.UserID(r.Context()), dateStr)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "sleep log not found"})
@@ -87,14 +88,14 @@ func (h *SleepHandler) Upsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Upsert(r.Context(), &log); err != nil {
+	if err := h.repo.Upsert(r.Context(), auth.UserID(r.Context()), &log); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save sleep log"})
 		return
 	}
 
 	targetSleep := 8.0
 	if h.settingsRepo != nil {
-		awake := h.settingsRepo.GetAwakeHours(r.Context())
+		awake := h.settingsRepo.GetAwakeHours(r.Context(), auth.UserID(r.Context()))
 		targetSleep = 24.0 - awake
 		if targetSleep <= 0 {
 			targetSleep = 8.0
@@ -119,14 +120,14 @@ func (h *SleepHandler) Summary(w http.ResponseWriter, r *http.Request) {
 
 	targetSleep := 8.0
 	if h.settingsRepo != nil {
-		awake := h.settingsRepo.GetAwakeHours(r.Context())
+		awake := h.settingsRepo.GetAwakeHours(r.Context(), auth.UserID(r.Context()))
 		targetSleep = 24.0 - awake
 		if targetSleep <= 0 {
 			targetSleep = 8.0
 		}
 	}
 
-	summary, err := h.repo.GetSummary(r.Context(), dateStr, targetSleep)
+	summary, err := h.repo.GetSummary(r.Context(), auth.UserID(r.Context()), dateStr, targetSleep)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to query sleep summary"})
 		return

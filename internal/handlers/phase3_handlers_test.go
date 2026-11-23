@@ -28,7 +28,7 @@ func TestHabitEndpoints(t *testing.T) {
 
 	// 1. Create Habit
 	createBody := []byte(`{"name": "Morning Pushups"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/habits", bytes.NewReader(createBody))
+	req := asOwner(httptest.NewRequest(http.MethodPost, "/api/habits", bytes.NewReader(createBody)))
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	handler.Create(rr, req)
@@ -52,7 +52,7 @@ func TestHabitEndpoints(t *testing.T) {
 
 	// 2a. Reject future dates (400)
 	futureBody := []byte(fmt.Sprintf(`{"date": "%s", "done": true}`, tomorrowStr))
-	reqFuture := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(futureBody))
+	reqFuture := asOwner(httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(futureBody)))
 	reqFuture.SetPathValue("id", fmt.Sprintf("%d", created.ID))
 	reqFuture.Header.Set("Content-Type", "application/json")
 	rrFuture := httptest.NewRecorder()
@@ -63,7 +63,7 @@ func TestHabitEndpoints(t *testing.T) {
 
 	// 2b. Reject dates before created date in IST (400)
 	pastBody := []byte(fmt.Sprintf(`{"date": "%s", "done": true}`, yesterdayStr))
-	reqPast := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(pastBody))
+	reqPast := asOwner(httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(pastBody)))
 	reqPast.SetPathValue("id", fmt.Sprintf("%d", created.ID))
 	reqPast.Header.Set("Content-Type", "application/json")
 	rrPast := httptest.NewRecorder()
@@ -75,7 +75,7 @@ func TestHabitEndpoints(t *testing.T) {
 	// 2c. Valid today set done
 	setDoneBody := []byte(fmt.Sprintf(`{"date": "%s", "done": true}`, todayStr))
 
-	reqDone := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(setDoneBody))
+	reqDone := asOwner(httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(setDoneBody)))
 	reqDone.SetPathValue("id", fmt.Sprintf("%d", created.ID))
 	reqDone.Header.Set("Content-Type", "application/json")
 	rrDone := httptest.NewRecorder()
@@ -86,7 +86,7 @@ func TestHabitEndpoints(t *testing.T) {
 	}
 
 	// Double submit (idempotent)
-	reqDone2 := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(setDoneBody))
+	reqDone2 := asOwner(httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/habits/%d/done", created.ID), bytes.NewReader(setDoneBody)))
 	reqDone2.SetPathValue("id", fmt.Sprintf("%d", created.ID))
 	reqDone2.Header.Set("Content-Type", "application/json")
 	rrDone2 := httptest.NewRecorder()
@@ -97,7 +97,7 @@ func TestHabitEndpoints(t *testing.T) {
 	}
 
 	// 3. List active habits with status
-	reqList := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/habits?date=%s", todayStr), nil)
+	reqList := asOwner(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/habits?date=%s", todayStr), nil))
 	rrList := httptest.NewRecorder()
 	handler.List(rrList, reqList)
 
@@ -114,7 +114,7 @@ func TestHabitEndpoints(t *testing.T) {
 	}
 
 	// 4. Deactivate (soft delete)
-	reqDeact := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/habits/%d", created.ID), nil)
+	reqDeact := asOwner(httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/habits/%d", created.ID), nil))
 	reqDeact.SetPathValue("id", fmt.Sprintf("%d", created.ID))
 	rrDeact := httptest.NewRecorder()
 	handler.Deactivate(rrDeact, reqDeact)
@@ -163,7 +163,7 @@ func TestSleepAndDayCloseEndpoints(t *testing.T) {
 		"quality":  4,
 	})
 
-	reqSleep := httptest.NewRequest(http.MethodPost, "/api/sleep", bytes.NewReader(sleepPayload))
+	reqSleep := asOwner(httptest.NewRequest(http.MethodPost, "/api/sleep", bytes.NewReader(sleepPayload)))
 	reqSleep.Header.Set("Content-Type", "application/json")
 	rrSleep := httptest.NewRecorder()
 	sleepHandler.Upsert(rrSleep, reqSleep)
@@ -173,7 +173,7 @@ func TestSleepAndDayCloseEndpoints(t *testing.T) {
 	}
 
 	// 2. Query Sleep Summary
-	reqSum := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/sleep/summary?date=%s", todayStr), nil)
+	reqSum := asOwner(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/sleep/summary?date=%s", todayStr), nil))
 	rrSum := httptest.NewRecorder()
 	sleepHandler.Summary(rrSum, reqSum)
 
@@ -189,7 +189,7 @@ func TestSleepAndDayCloseEndpoints(t *testing.T) {
 		EndAt:   startUTC.Add(3 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	_ = blockRepo.Create(ctx, b)
+	_ = blockRepo.Create(ctx, 1, b)
 
 	// Close Day for today
 	closePayload, _ := json.Marshal(map[string]any{
@@ -198,7 +198,7 @@ func TestSleepAndDayCloseEndpoints(t *testing.T) {
 		"wins":   "Built habits engine",
 		"misses": "Left one planned block open",
 	})
-	reqClose := httptest.NewRequest(http.MethodPost, "/api/review/day/close", bytes.NewReader(closePayload))
+	reqClose := asOwner(httptest.NewRequest(http.MethodPost, "/api/review/day/close", bytes.NewReader(closePayload)))
 	reqClose.Header.Set("Content-Type", "application/json")
 	rrClose := httptest.NewRecorder()
 	reviewHandler.CloseDay(rrClose, reqClose)
@@ -221,7 +221,7 @@ func TestSleepAndDayCloseEndpoints(t *testing.T) {
 		"date":   tomorrowStr,
 		"rating": 5,
 	})
-	reqFuture := httptest.NewRequest(http.MethodPost, "/api/review/day/close", bytes.NewReader(futurePayload))
+	reqFuture := asOwner(httptest.NewRequest(http.MethodPost, "/api/review/day/close", bytes.NewReader(futurePayload)))
 	reqFuture.Header.Set("Content-Type", "application/json")
 	rrFuture := httptest.NewRecorder()
 	reviewHandler.CloseDay(rrFuture, reqFuture)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"cadence/internal/auth"
 	"cadence/internal/repository"
 )
 
@@ -20,7 +21,7 @@ func NewSettingsHandler(repo *repository.SettingsRepository) *SettingsHandler {
 }
 
 func (h *SettingsHandler) GetAll(w http.ResponseWriter, r *http.Request) {
-	settings, err := h.repo.GetAll(r.Context())
+	settings, err := h.repo.GetAll(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load settings"})
 		return
@@ -56,7 +57,7 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	current, err := h.repo.GetAll(r.Context())
+	current, err := h.repo.GetAll(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		current = make(map[string]string)
 	}
@@ -124,12 +125,12 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for k, v := range body {
-		if err := h.repo.Set(r.Context(), k, v); err != nil {
+		if err := h.repo.Set(r.Context(), auth.UserID(r.Context()), k, v); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save setting"})
 			return
 		}
 	}
 
-	settings, _ := h.repo.GetAll(r.Context())
+	settings, _ := h.repo.GetAll(r.Context(), auth.UserID(r.Context()))
 	writeJSON(w, http.StatusOK, settings)
 }

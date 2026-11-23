@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"cadence/internal/auth"
 	"cadence/internal/models"
 	"cadence/internal/repository"
 	"cadence/internal/timezone"
@@ -60,7 +61,7 @@ func (h *BlockHandler) List(w http.ResponseWriter, r *http.Request) {
 		startUTC, endUTC, _ = timezone.DayBoundsKolkata(todayKolkata)
 	}
 
-	blocks, err := h.repo.ListByRange(r.Context(), startUTC, endUTC)
+	blocks, err := h.repo.ListByRange(r.Context(), auth.UserID(r.Context()), startUTC, endUTC)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list blocks"})
 		return
@@ -73,13 +74,13 @@ func (h *BlockHandler) List(w http.ResponseWriter, r *http.Request) {
 func (h *BlockHandler) Debt(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 
-	count, err := h.repo.GetDebtCount(r.Context(), now)
+	count, err := h.repo.GetDebtCount(r.Context(), auth.UserID(r.Context()), now)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to calculate debt"})
 		return
 	}
 
-	blocks, err := h.repo.GetDebtBlocks(r.Context(), now)
+	blocks, err := h.repo.GetDebtBlocks(r.Context(), auth.UserID(r.Context()), now)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list debt blocks"})
 		return
@@ -114,9 +115,13 @@ func (h *BlockHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Create(r.Context(), &b); err != nil {
+	if err := h.repo.Create(r.Context(), auth.UserID(r.Context()), &b); err != nil {
 		if errors.Is(err, models.ErrTaskNotFound) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "TASK_NOT_FOUND"})
+			return
+		}
+		if errors.Is(err, models.ErrCategoryNotFound) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "CATEGORY_NOT_FOUND"})
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create block"})
@@ -124,7 +129,7 @@ func (h *BlockHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Fetch full block with joined category info
-	fullBlock, err := h.repo.GetByID(r.Context(), b.ID)
+	fullBlock, err := h.repo.GetByID(r.Context(), auth.UserID(r.Context()), b.ID)
 	if err == nil {
 		b = *fullBlock
 	}
@@ -162,7 +167,7 @@ func (h *BlockHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	block, err := h.repo.UpdateStatus(r.Context(), id, req.Status, req.SkipReason, note)
+	block, err := h.repo.UpdateStatus(r.Context(), auth.UserID(r.Context()), id, req.Status, req.SkipReason, note)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
@@ -199,7 +204,7 @@ func (h *BlockHandler) Move(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	block, err := h.repo.Move(r.Context(), id, req.StartAt, req.EndAt)
+	block, err := h.repo.Move(r.Context(), auth.UserID(r.Context()), id, req.StartAt, req.EndAt)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
@@ -248,7 +253,7 @@ func (h *BlockHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Update(r.Context(), &b); err != nil {
+	if err := h.repo.Update(r.Context(), auth.UserID(r.Context()), &b); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
 			return
@@ -268,11 +273,15 @@ func (h *BlockHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "TASK_NOT_FOUND"})
 			return
 		}
+		if errors.Is(err, models.ErrCategoryNotFound) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "CATEGORY_NOT_FOUND"})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to update block"})
 		return
 	}
 
-	fullBlock, err := h.repo.GetByID(r.Context(), id)
+	fullBlock, err := h.repo.GetByID(r.Context(), auth.UserID(r.Context()), id)
 	if err == nil {
 		b = *fullBlock
 	}
@@ -289,7 +298,7 @@ func (h *BlockHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Delete(r.Context(), id); err != nil {
+	if err := h.repo.Delete(r.Context(), auth.UserID(r.Context()), id); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "block not found"})
 			return
@@ -328,7 +337,7 @@ func (h *BlockHandler) Week(w http.ResponseWriter, r *http.Request) {
 	startUTC, _, _ := timezone.DayBoundsKolkata(monday.Format("2006-01-02"))
 	_, endUTC, _ := timezone.DayBoundsKolkata(sunday.Format("2006-01-02"))
 
-	allBlocks, err := h.repo.ListByRange(r.Context(), startUTC, endUTC)
+	allBlocks, err := h.repo.ListByRange(r.Context(), auth.UserID(r.Context()), startUTC, endUTC)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list blocks for week"})
 		return
@@ -343,7 +352,7 @@ func (h *BlockHandler) Week(w http.ResponseWriter, r *http.Request) {
 
 	awakeHours := 16.0
 	if h.settingsRepo != nil {
-		awakeHours = h.settingsRepo.GetAwakeHours(r.Context())
+		awakeHours = h.settingsRepo.GetAwakeHours(r.Context(), auth.UserID(r.Context()))
 	}
 
 	var days []workload.DayWorkload
@@ -384,13 +393,13 @@ func (h *BlockHandler) Upcoming(w http.ResponseWriter, r *http.Request) {
 	lastDateStr := startDate.AddDate(0, 0, daysCount-1).Format("2006-01-02")
 	_, endUTC, _ := timezone.DayBoundsKolkata(lastDateStr)
 
-	allBlocks, err := h.repo.ListByRange(r.Context(), startUTC, endUTC)
+	allBlocks, err := h.repo.ListByRange(r.Context(), auth.UserID(r.Context()), startUTC, endUTC)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list upcoming blocks"})
 		return
 	}
 
-	debtBlocks, err := h.repo.GetDebtBlocks(r.Context(), nowUTC)
+	debtBlocks, err := h.repo.GetDebtBlocks(r.Context(), auth.UserID(r.Context()), nowUTC)
 	if err != nil {
 		debtBlocks = []models.Block{}
 	}
@@ -404,7 +413,7 @@ func (h *BlockHandler) Upcoming(w http.ResponseWriter, r *http.Request) {
 
 	awakeHours := 16.0
 	if h.settingsRepo != nil {
-		awakeHours = h.settingsRepo.GetAwakeHours(r.Context())
+		awakeHours = h.settingsRepo.GetAwakeHours(r.Context(), auth.UserID(r.Context()))
 	}
 
 	var days []workload.DayWorkload
@@ -461,7 +470,7 @@ func (h *BlockHandler) Start(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	b, err := h.repo.Start(r.Context(), id, time.Now().UTC())
+	b, err := h.repo.Start(r.Context(), auth.UserID(r.Context()), id, time.Now().UTC())
 	if err != nil {
 		writeActualError(w, err)
 		return
@@ -475,7 +484,7 @@ func (h *BlockHandler) Stop(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	b, err := h.repo.Stop(r.Context(), id, time.Now().UTC())
+	b, err := h.repo.Stop(r.Context(), auth.UserID(r.Context()), id, time.Now().UTC())
 	if err != nil {
 		writeActualError(w, err)
 		return
@@ -499,7 +508,7 @@ func (h *BlockHandler) SetActual(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
-	b, err := h.repo.SetActual(r.Context(), id, req.ActualStartAt, req.ActualEndAt, time.Now().UTC())
+	b, err := h.repo.SetActual(r.Context(), auth.UserID(r.Context()), id, req.ActualStartAt, req.ActualEndAt, time.Now().UTC())
 	if err != nil {
 		writeActualError(w, err)
 		return
@@ -509,7 +518,7 @@ func (h *BlockHandler) SetActual(w http.ResponseWriter, r *http.Request) {
 
 // Running handles GET /api/blocks/running: the block being worked on now, or null.
 func (h *BlockHandler) Running(w http.ResponseWriter, r *http.Request) {
-	b, err := h.repo.Running(r.Context())
+	b, err := h.repo.Running(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load running block"})
 		return

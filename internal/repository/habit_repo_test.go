@@ -25,7 +25,7 @@ func TestMaxActiveHabitsAndConcurrentCreate(t *testing.T) {
 
 	// 1. Create 4 habits
 	for i := 1; i <= 4; i++ {
-		_, err := repo.Create(ctx, fmt.Sprintf("Habit %d", i))
+		_, err := repo.Create(ctx, 1, fmt.Sprintf("Habit %d", i))
 		if err != nil {
 			t.Fatalf("failed creating initial habit %d: %v", i, err)
 		}
@@ -44,7 +44,7 @@ func TestMaxActiveHabitsAndConcurrentCreate(t *testing.T) {
 	for i := 0; i < concurrentAttempts; i++ {
 		go func(idx int) {
 			defer wg.Done()
-			_, err := repo.Create(ctx, fmt.Sprintf("Concurrent Habit %d", idx))
+			_, err := repo.Create(ctx, 1, fmt.Sprintf("Concurrent Habit %d", idx))
 			mu.Lock()
 			defer mu.Unlock()
 			if err == nil {
@@ -67,7 +67,7 @@ func TestMaxActiveHabitsAndConcurrentCreate(t *testing.T) {
 	}
 
 	// Verify total active habits count is exactly 5
-	activeHabits, err := repo.ListWithStatus(ctx, "2026-11-20")
+	activeHabits, err := repo.ListWithStatus(ctx, 1, "2026-11-20")
 	if err != nil {
 		t.Fatalf("failed listing active habits: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestHabitDeactivationAndReactivation(t *testing.T) {
 	// Create 5 habits
 	var habits []*models.Habit
 	for i := 1; i <= 5; i++ {
-		h, err := repo.Create(ctx, fmt.Sprintf("Routine %d", i))
+		h, err := repo.Create(ctx, 1, fmt.Sprintf("Routine %d", i))
 		if err != nil {
 			t.Fatalf("failed creating habit %d: %v", i, err)
 		}
@@ -97,34 +97,34 @@ func TestHabitDeactivationAndReactivation(t *testing.T) {
 	}
 
 	// 6th create fails
-	_, err := repo.Create(ctx, "Routine 6")
+	_, err := repo.Create(ctx, 1, "Routine 6")
 	if !errors.Is(err, models.ErrMaxActiveHabitsExceeded) {
 		t.Fatalf("expected ErrMaxActiveHabitsExceeded, got: %v", err)
 	}
 
 	// Deactivate habit 1 (soft delete)
 	firstHabit := habits[0]
-	if err := repo.Deactivate(ctx, firstHabit.ID); err != nil {
+	if err := repo.Deactivate(ctx, 1, firstHabit.ID); err != nil {
 		t.Fatalf("failed deactivating habit: %v", err)
 	}
 
 	// Now 4 active habits. Creating a new one must succeed!
-	h6, err := repo.Create(ctx, "Routine 6")
+	h6, err := repo.Create(ctx, 1, "Routine 6")
 	if err != nil {
 		t.Fatalf("expected create to succeed after deactivation, got: %v", err)
 	}
 
 	// Now 5 active habits again. Reactivating habit 1 must fail!
-	err = repo.Activate(ctx, firstHabit.ID)
+	err = repo.Activate(ctx, 1, firstHabit.ID)
 	if !errors.Is(err, models.ErrMaxActiveHabitsExceeded) {
 		t.Fatalf("expected reactivation to fail with ErrMaxActiveHabitsExceeded when 5 active exist, got: %v", err)
 	}
 
 	// Deactivate Routine 6, then reactivate Routine 1
-	if err := repo.Deactivate(ctx, h6.ID); err != nil {
+	if err := repo.Deactivate(ctx, 1, h6.ID); err != nil {
 		t.Fatalf("failed deactivating habit 6: %v", err)
 	}
-	if err := repo.Activate(ctx, firstHabit.ID); err != nil {
+	if err := repo.Activate(ctx, 1, firstHabit.ID); err != nil {
 		t.Fatalf("failed reactivating habit 1: %v", err)
 	}
 }
@@ -139,7 +139,7 @@ func TestHabitSetDoneIdempotencyAndStreaks(t *testing.T) {
 	ctx := context.Background()
 	repo := repository.NewHabitRepository(pool)
 
-	h, err := repo.Create(ctx, "Solve 1 LeetCode")
+	h, err := repo.Create(ctx, 1, "Solve 1 LeetCode")
 	if err != nil {
 		t.Fatalf("failed creating habit: %v", err)
 	}
@@ -149,26 +149,26 @@ func TestHabitSetDoneIdempotencyAndStreaks(t *testing.T) {
 	yesterday := timezone.FormatInKolkata(time.Now().UTC().AddDate(0, 0, -1), "2006-01-02")
 
 	// 1. Reject future dates
-	err = repo.SetDone(ctx, h.ID, tomorrow, true)
+	err = repo.SetDone(ctx, 1, h.ID, tomorrow, true)
 	if !errors.Is(err, models.ErrHabitFutureDate) {
 		t.Fatalf("expected ErrHabitFutureDate for tomorrow, got: %v", err)
 	}
 
 	// 2. Reject dates before created date in IST
-	err = repo.SetDone(ctx, h.ID, yesterday, true)
+	err = repo.SetDone(ctx, 1, h.ID, yesterday, true)
 	if !errors.Is(err, models.ErrHabitDateBeforeCreation) {
 		t.Fatalf("expected ErrHabitDateBeforeCreation for yesterday, got: %v", err)
 	}
 
 	// 3. Double submit SetDone(true) -> must be idempotent
-	if err := repo.SetDone(ctx, h.ID, today, true); err != nil {
+	if err := repo.SetDone(ctx, 1, h.ID, today, true); err != nil {
 		t.Fatalf("first SetDone failed: %v", err)
 	}
-	if err := repo.SetDone(ctx, h.ID, today, true); err != nil {
+	if err := repo.SetDone(ctx, 1, h.ID, today, true); err != nil {
 		t.Fatalf("second SetDone (idempotent) failed: %v", err)
 	}
 
-	list, err := repo.ListWithStatus(ctx, today)
+	list, err := repo.ListWithStatus(ctx, 1, today)
 	if err != nil {
 		t.Fatalf("failed listing habits: %v", err)
 	}
@@ -180,11 +180,11 @@ func TestHabitSetDoneIdempotencyAndStreaks(t *testing.T) {
 	}
 
 	// 2. SetDone(false) -> untick
-	if err := repo.SetDone(ctx, h.ID, today, false); err != nil {
+	if err := repo.SetDone(ctx, 1, h.ID, today, false); err != nil {
 		t.Fatalf("SetDone(false) failed: %v", err)
 	}
 
-	listAfter, err := repo.ListWithStatus(ctx, today)
+	listAfter, err := repo.ListWithStatus(ctx, 1, today)
 	if err != nil {
 		t.Fatalf("failed listing habits: %v", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"cadence/internal/auth"
 	"cadence/internal/notify"
 	"cadence/internal/repository"
 )
@@ -44,7 +45,7 @@ func (h *PushHandler) Key(w http.ResponseWriter, r *http.Request) {
 
 // Status handles GET /api/push/status.
 func (h *PushHandler) Status(w http.ResponseWriter, r *http.Request) {
-	subs, err := h.repo.Subscriptions(r.Context())
+	subs, err := h.repo.Subscriptions(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load subscriptions"})
 		return
@@ -67,7 +68,7 @@ func (h *PushHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	if len(ua) > 300 {
 		ua = ua[:300]
 	}
-	if err := h.repo.Subscribe(r.Context(), repository.PushSubscription{
+	if err := h.repo.Subscribe(r.Context(), auth.UserID(r.Context()), repository.PushSubscription{
 		Endpoint: b.Endpoint, P256dh: b.Keys.P256dh, Auth: b.Keys.Auth,
 	}, ua); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save subscription"})
@@ -83,7 +84,7 @@ func (h *PushHandler) Unsubscribe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
 		return
 	}
-	if err := h.repo.Unsubscribe(r.Context(), b.Endpoint); err != nil {
+	if err := h.repo.Unsubscribe(r.Context(), auth.UserID(r.Context()), b.Endpoint); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to remove subscription"})
 		return
 	}
@@ -92,7 +93,7 @@ func (h *PushHandler) Unsubscribe(w http.ResponseWriter, r *http.Request) {
 
 // Test handles POST /api/push/test: sends a test notification to every registered device.
 func (h *PushHandler) Test(w http.ResponseWriter, r *http.Request) {
-	subs, err := h.repo.Subscriptions(r.Context())
+	subs, err := h.repo.Subscriptions(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load subscriptions"})
 		return

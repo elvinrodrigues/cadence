@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"cadence/internal/auth"
 	"cadence/internal/models"
 	"cadence/internal/repository"
 	"cadence/internal/timezone"
@@ -33,7 +34,7 @@ func (h *HabitHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	habits, err := h.repo.ListWithStatus(r.Context(), dateStr)
+	habits, err := h.repo.ListWithStatus(r.Context(), auth.UserID(r.Context()), dateStr)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list habits"})
 		return
@@ -44,7 +45,7 @@ func (h *HabitHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // ListAll handles GET /api/habits/all (both active and inactive).
 func (h *HabitHandler) ListAll(w http.ResponseWriter, r *http.Request) {
-	habits, err := h.repo.ListAll(r.Context())
+	habits, err := h.repo.ListAll(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list all habits"})
 		return
@@ -70,7 +71,7 @@ func (h *HabitHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	habit, err := h.repo.Create(r.Context(), name)
+	habit, err := h.repo.Create(r.Context(), auth.UserID(r.Context()), name)
 	if err != nil {
 		if errors.Is(err, models.ErrMaxActiveHabitsExceeded) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "MAX_ACTIVE_HABITS_EXCEEDED"})
@@ -113,7 +114,7 @@ func (h *HabitHandler) SetDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.SetDone(r.Context(), id, req.Date, req.Done); err != nil {
+	if err := h.repo.SetDone(r.Context(), auth.UserID(r.Context()), id, req.Date, req.Done); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "habit not found"})
 			return
@@ -138,7 +139,7 @@ func (h *HabitHandler) Deactivate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Deactivate(r.Context(), id); err != nil {
+	if err := h.repo.Deactivate(r.Context(), auth.UserID(r.Context()), id); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "habit not found"})
 			return
@@ -159,7 +160,7 @@ func (h *HabitHandler) Activate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Activate(r.Context(), id); err != nil {
+	if err := h.repo.Activate(r.Context(), auth.UserID(r.Context()), id); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "habit not found"})
 			return

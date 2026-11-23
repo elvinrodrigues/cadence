@@ -29,28 +29,49 @@ func NewPushRepository(pool *pgxpool.Pool) *PushRepository {
 
 // --- subscriptions ---
 
-func (r *PushRepository) Subscribe(ctx context.Context, s PushSubscription, userAgent string) error {
+// Subscribe saves a device for a user. A device belongs to whoever subscribed it last
+// (e.g. after signing in as someone else in the same browser).
+func (r *PushRepository) Subscribe(ctx context.Context, uid int64, s PushSubscription, userAgent string) error {
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent, user_id)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (endpoint) DO UPDATE
-		SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, user_agent = EXCLUDED.user_agent, failure_count = 0`,
-		s.Endpoint, s.P256dh, s.Auth, userAgent)
+		SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, user_agent = EXCLUDED.user_agent,
+		    user_id = EXCLUDED.user_id, failure_count = 0`,
+		s.Endpoint, s.P256dh, s.Auth, userAgent, uid)
 	if err != nil {
 		return fmt.Errorf("failed to save push subscription: %w", err)
 	}
 	return nil
 }
 
-func (r *PushRepository) Unsubscribe(ctx context.Context, endpoint string) error {
-	if _, err := r.pool.Exec(ctx, `DELETE FROM push_subscriptions WHERE endpoint = $1`, endpoint); err != nil {
+func (r *PushRepository) Unsubscribe(ctx context.Context, uid int64, endpoint string) error {
+	if _, err := r.pool.Exec(ctx, `DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2`, endpoint, uid); err != nil {
 		return fmt.Errorf("failed to delete push subscription: %w", err)
 	}
 	return nil
 }
 
-func (r *PushRepository) Subscriptions(ctx context.Context) ([]PushSubscription, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id, endpoint, p256dh, auth FROM push_subscriptions ORDER BY id`)
+// UserIDs lists every user, for per-user background work (reminders, templates).
+func (r *PushRepository) UserIDs(ctx context.Context) ([]int64, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id FROM users ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list users: %w", err)
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("failed to scan user id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (r *PushRepository) Subscriptions(ctx context.Context, uid int64) ([]PushSubscription, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = $1 ORDER BY id`, uid)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list push subscriptions: %w", err)
 	}
@@ -137,14 +158,14 @@ func (r *PushRepository) SetSecretIfAbsent(ctx context.Context, key, value strin
 // --- reminder inputs ---
 
 // PlannedBlocksAround returns unresolved planned blocks that start or end within [from, to].
-func (r *PushRepository) PlannedBlocksAround(ctx context.Context, from, to time.Time) ([]models.Block, error) {
+func (r *PushRepository) PlannedBlocksAround(ctx context.Context, uid int64, from, to time.Time) ([]models.Block, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT b.id, b.title, b.start_at, b.end_at, b.status, b.kind, c.name, c.private
 		FROM blocks b
 		LEFT JOIN categories c ON c.id = b.category_id
-		WHERE b.kind = 'planned' AND b.status = 'planned'
+		WHERE b.kind = 'planned' AND b.status = 'planned' AND b.user_id = $3
 		  AND ((b.start_at BETWEEN $1 AND $2) OR (b.end_at BETWEEN $1 AND $2))
-		ORDER BY b.start_at`, from.UTC(), to.UTC())
+		ORDER BY b.start_at`, from.UTC(), to.UTC(), uid)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query reminder blocks: %w", err)
 	}
@@ -161,15 +182,15 @@ func (r *PushRepository) PlannedBlocksAround(ctx context.Context, from, to time.
 }
 
 // DayFacts returns what the morning and close-day reminders need for an IST date.
-func (r *PushRepository) DayFacts(ctx context.Context, date string, dayStart, dayEnd time.Time) (hasSleep, hasReview bool, unresolved, due, overdue int, err error) {
+func (r *PushRepository) DayFacts(ctx context.Context, uid int64, date string, dayStart, dayEnd time.Time) (hasSleep, hasReview bool, unresolved, due, overdue int, err error) {
 	err = r.pool.QueryRow(ctx, `
 		SELECT
-			EXISTS (SELECT 1 FROM sleep_logs WHERE date = $1::date),
-			EXISTS (SELECT 1 FROM daily_reviews WHERE date = $1::date),
-			(SELECT COUNT(*) FROM blocks WHERE kind = 'planned' AND status = 'planned' AND start_at >= $2 AND start_at < $3),
-			(SELECT COUNT(*) FROM tasks WHERE status = 'open' AND due_date = $1::date),
-			(SELECT COUNT(*) FROM tasks WHERE status = 'open' AND due_date < $1::date)`,
-		date, dayStart.UTC(), dayEnd.UTC(),
+			EXISTS (SELECT 1 FROM sleep_logs WHERE date = $1::date AND user_id = $4),
+			EXISTS (SELECT 1 FROM daily_reviews WHERE date = $1::date AND user_id = $4),
+			(SELECT COUNT(*) FROM blocks WHERE kind = 'planned' AND status = 'planned' AND start_at >= $2 AND start_at < $3 AND user_id = $4),
+			(SELECT COUNT(*) FROM tasks WHERE status = 'open' AND due_date = $1::date AND user_id = $4),
+			(SELECT COUNT(*) FROM tasks WHERE status = 'open' AND due_date < $1::date AND user_id = $4)`,
+		date, dayStart.UTC(), dayEnd.UTC(), uid,
 	).Scan(&hasSleep, &hasReview, &unresolved, &due, &overdue)
 	if err != nil {
 		err = fmt.Errorf("failed to load day facts: %w", err)

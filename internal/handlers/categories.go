@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"cadence/internal/auth"
 	"cadence/internal/models"
 	"cadence/internal/repository"
 )
@@ -19,7 +20,7 @@ func NewCategoryHandler(repo *repository.CategoryRepository) *CategoryHandler {
 }
 
 func (h *CategoryHandler) List(w http.ResponseWriter, r *http.Request) {
-	categories, err := h.repo.List(r.Context())
+	categories, err := h.repo.List(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list categories"})
 		return
@@ -42,7 +43,7 @@ func (h *CategoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Create(r.Context(), &c); err != nil {
+	if err := h.repo.Create(r.Context(), auth.UserID(r.Context()), &c); err != nil {
 		if errors.Is(err, repository.ErrDuplicateName) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "DUPLICATE_NAME"})
 			return
@@ -74,7 +75,7 @@ func (h *CategoryHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Update(r.Context(), &c); err != nil {
+	if err := h.repo.Update(r.Context(), auth.UserID(r.Context()), &c); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "category not found"})
 			return
@@ -98,7 +99,7 @@ func (h *CategoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Delete(r.Context(), id); err != nil {
+	if err := h.repo.Delete(r.Context(), auth.UserID(r.Context()), id); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "category not found"})
 			return

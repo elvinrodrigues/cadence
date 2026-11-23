@@ -66,10 +66,10 @@ func scanTask(row pgx.Row) (*models.Task, error) {
 	return &t, nil
 }
 
-func (r *TaskRepository) List(ctx context.Context, f TaskFilter) ([]models.Task, error) {
+func (r *TaskRepository) List(ctx context.Context, uid int64, f TaskFilter) ([]models.Task, error) {
 	where := "t.status = 'open'"
 	order := "(t.due_date IS NULL), t.due_date, t.priority, t.created_at"
-	args := []any{}
+	args := []any{uid} // $1 is always the owner
 
 	switch f.Status {
 	case "", models.TaskOpen:
@@ -105,7 +105,7 @@ func (r *TaskRepository) List(ctx context.Context, f TaskFilter) ([]models.Task,
 	if limit <= 0 || limit > 500 {
 		limit = 500
 	}
-	query := fmt.Sprintf("%s WHERE %s ORDER BY %s LIMIT %d", taskSelect, where, order, limit)
+	query := fmt.Sprintf("%s WHERE t.user_id = $1 AND (%s) ORDER BY %s LIMIT %d", taskSelect, where, order, limit)
 
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -127,8 +127,8 @@ func (r *TaskRepository) List(ctx context.Context, f TaskFilter) ([]models.Task,
 	return tasks, nil
 }
 
-func (r *TaskRepository) GetByID(ctx context.Context, id int64) (*models.Task, error) {
-	t, err := scanTask(r.pool.QueryRow(ctx, taskSelect+" WHERE t.id = $1", id))
+func (r *TaskRepository) GetByID(ctx context.Context, uid, id int64) (*models.Task, error) {
+	t, err := scanTask(r.pool.QueryRow(ctx, taskSelect+" WHERE t.id = $1 AND t.user_id = $2", id, uid))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, models.ErrTaskNotFound
@@ -138,13 +138,16 @@ func (r *TaskRepository) GetByID(ctx context.Context, id int64) (*models.Task, e
 	return t, nil
 }
 
-func (r *TaskRepository) Create(ctx context.Context, t *models.Task) (*models.Task, error) {
+func (r *TaskRepository) Create(ctx context.Context, uid int64, t *models.Task) (*models.Task, error) {
+	if err := checkOwnedRefs(ctx, r.pool, uid, t.CategoryID, nil); err != nil {
+		return nil, err
+	}
 	var id int64
 	err := r.pool.QueryRow(ctx, `
-		INSERT INTO tasks (title, notes, category_id, priority, due_date, estimate_min)
-		VALUES ($1, $2, $3, $4, $5::date, $6)
+		INSERT INTO tasks (title, notes, category_id, priority, due_date, estimate_min, user_id)
+		VALUES ($1, $2, $3, $4, $5::date, $6, $7)
 		RETURNING id`,
-		t.Title, t.Notes, t.CategoryID, t.Priority, t.DueDate, t.EstimateMin,
+		t.Title, t.Notes, t.CategoryID, t.Priority, t.DueDate, t.EstimateMin, uid,
 	).Scan(&id)
 	if err != nil {
 		if isForeignKeyViolation(err) {
@@ -152,17 +155,20 @@ func (r *TaskRepository) Create(ctx context.Context, t *models.Task) (*models.Ta
 		}
 		return nil, fmt.Errorf("failed to create task: %w", err)
 	}
-	return r.GetByID(ctx, id)
+	return r.GetByID(ctx, uid, id)
 }
 
 // Update changes the user-editable fields. Status and focus date have their own methods.
-func (r *TaskRepository) Update(ctx context.Context, t *models.Task) (*models.Task, error) {
+func (r *TaskRepository) Update(ctx context.Context, uid int64, t *models.Task) (*models.Task, error) {
+	if err := checkOwnedRefs(ctx, r.pool, uid, t.CategoryID, nil); err != nil {
+		return nil, err
+	}
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE tasks
 		SET title = $1, notes = $2, category_id = $3, priority = $4, due_date = $5::date,
 		    estimate_min = $6, updated_at = NOW()
-		WHERE id = $7`,
-		t.Title, t.Notes, t.CategoryID, t.Priority, t.DueDate, t.EstimateMin, t.ID,
+		WHERE id = $7 AND user_id = $8`,
+		t.Title, t.Notes, t.CategoryID, t.Priority, t.DueDate, t.EstimateMin, t.ID, uid,
 	)
 	if err != nil {
 		if isForeignKeyViolation(err) {
@@ -173,12 +179,12 @@ func (r *TaskRepository) Update(ctx context.Context, t *models.Task) (*models.Ta
 	if tag.RowsAffected() == 0 {
 		return nil, models.ErrTaskNotFound
 	}
-	return r.GetByID(ctx, t.ID)
+	return r.GetByID(ctx, uid, t.ID)
 }
 
 // SetStatus marks a task open, done or dropped. done_at is set only while the task is done.
 // Dropping a task also unpins it from the top 3.
-func (r *TaskRepository) SetStatus(ctx context.Context, id int64, status string, now time.Time) (*models.Task, error) {
+func (r *TaskRepository) SetStatus(ctx context.Context, uid, id int64, status string, now time.Time) (*models.Task, error) {
 	if !models.ValidTaskStatuses[status] {
 		return nil, models.ErrInvalidTaskState
 	}
@@ -188,8 +194,8 @@ func (r *TaskRepository) SetStatus(ctx context.Context, id int64, status string,
 		    done_at = CASE WHEN $1::text = 'done' THEN COALESCE(done_at, $2) ELSE NULL END,
 		    focus_date = CASE WHEN $1::text = 'dropped' THEN NULL ELSE focus_date END,
 		    updated_at = $2
-		WHERE id = $3`,
-		status, now.UTC(), id,
+		WHERE id = $3 AND user_id = $4`,
+		status, now.UTC(), id, uid,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to set task status: %w", err)
@@ -197,12 +203,12 @@ func (r *TaskRepository) SetStatus(ctx context.Context, id int64, status string,
 	if tag.RowsAffected() == 0 {
 		return nil, models.ErrTaskNotFound
 	}
-	return r.GetByID(ctx, id)
+	return r.GetByID(ctx, uid, id)
 }
 
 // SetFocus pins a task to a day's top 3 (date = "YYYY-MM-DD") or unpins it (date = nil).
 // At most MaxFocusTasks non-dropped tasks can be pinned to the same day.
-func (r *TaskRepository) SetFocus(ctx context.Context, id int64, date *string) (*models.Task, error) {
+func (r *TaskRepository) SetFocus(ctx context.Context, uid, id int64, date *string) (*models.Task, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin focus transaction: %w", err)
@@ -210,7 +216,7 @@ func (r *TaskRepository) SetFocus(ctx context.Context, id int64, date *string) (
 	defer tx.Rollback(ctx)
 
 	var status string
-	if err := tx.QueryRow(ctx, `SELECT status FROM tasks WHERE id = $1 FOR UPDATE`, id).Scan(&status); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT status FROM tasks WHERE id = $1 AND user_id = $2 FOR UPDATE`, id, uid).Scan(&status); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, models.ErrTaskNotFound
 		}
@@ -225,13 +231,13 @@ func (r *TaskRepository) SetFocus(ctx context.Context, id int64, date *string) (
 			return nil, errors.New("a dropped task cannot be pinned; reopen it first")
 		}
 		// Serialise pins for the same day so two concurrent requests can't both take the last slot.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('task-focus:' || $1))`, *date); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('task-focus:' || $2::bigint::text || ':' || $1))`, *date, uid); err != nil {
 			return nil, fmt.Errorf("failed to lock focus day: %w", err)
 		}
 		var pinned int
 		if err := tx.QueryRow(ctx, `
 			SELECT COUNT(*) FROM tasks
-			WHERE focus_date = $1::date AND id <> $2 AND status <> 'dropped'`, *date, id,
+			WHERE focus_date = $1::date AND id <> $2 AND status <> 'dropped' AND user_id = $3`, *date, id, uid,
 		).Scan(&pinned); err != nil {
 			return nil, fmt.Errorf("failed to count focus tasks: %w", err)
 		}
@@ -240,26 +246,26 @@ func (r *TaskRepository) SetFocus(ctx context.Context, id int64, date *string) (
 		}
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE tasks SET focus_date = $1::date, updated_at = NOW() WHERE id = $2`, date, id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE tasks SET focus_date = $1::date, updated_at = NOW() WHERE id = $2 AND user_id = $3`, date, id, uid); err != nil {
 		return nil, fmt.Errorf("failed to set focus date: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("failed to commit focus change: %w", err)
 	}
-	return r.GetByID(ctx, id)
+	return r.GetByID(ctx, uid, id)
 }
 
 // Delete removes a task that has no blocks. A task with history should be dropped instead,
 // so the time spent on it keeps its context.
-func (r *TaskRepository) Delete(ctx context.Context, id int64) error {
+func (r *TaskRepository) Delete(ctx context.Context, uid, id int64) error {
 	tag, err := r.pool.Exec(ctx, `
 		DELETE FROM tasks t
-		WHERE t.id = $1 AND NOT EXISTS (SELECT 1 FROM blocks WHERE task_id = t.id)`, id)
+		WHERE t.id = $1 AND t.user_id = $2 AND NOT EXISTS (SELECT 1 FROM blocks WHERE task_id = t.id)`, id, uid)
 	if err != nil {
 		return fmt.Errorf("failed to delete task: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		if _, err := r.GetByID(ctx, id); err != nil {
+		if _, err := r.GetByID(ctx, uid, id); err != nil {
 			return err
 		}
 		return models.ErrTaskHasBlocks

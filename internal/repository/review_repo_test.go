@@ -43,9 +43,9 @@ func TestCloseDayFlowAndUnresolvedBlocks(t *testing.T) {
 		EndAt:   startUTC.Add(6 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	_ = blockRepo.Create(ctx, bDone)
-	_ = blockRepo.Create(ctx, bPlanned1)
-	_ = blockRepo.Create(ctx, bPlanned2)
+	_ = blockRepo.Create(ctx, 1, bDone)
+	_ = blockRepo.Create(ctx, 1, bPlanned1)
+	_ = blockRepo.Create(ctx, 1, bPlanned2)
 
 	// 1. Close Day: should capture count_unresolved = 2
 	rev := &models.DailyReview{
@@ -55,7 +55,7 @@ func TestCloseDayFlowAndUnresolvedBlocks(t *testing.T) {
 		Misses: "Did not finish DSA",
 	}
 
-	if err := reviewRepo.CloseDay(ctx, rev); err != nil {
+	if err := reviewRepo.CloseDay(ctx, 1, rev); err != nil {
 		t.Fatalf("CloseDay failed: %v", err)
 	}
 
@@ -64,7 +64,7 @@ func TestCloseDayFlowAndUnresolvedBlocks(t *testing.T) {
 	}
 
 	// Verify leftover blocks are STILL planned (not auto-deleted or marked done)
-	p1, _ := blockRepo.GetByID(ctx, bPlanned1.ID)
+	p1, _ := blockRepo.GetByID(ctx, 1, bPlanned1.ID)
 	if p1.Status != models.StatusPlanned {
 		t.Errorf("expected leftover block to remain planned, got %s", p1.Status)
 	}
@@ -72,11 +72,11 @@ func TestCloseDayFlowAndUnresolvedBlocks(t *testing.T) {
 	// 2. Re-submit Day Close (edit review)
 	rev.Rating = 5
 	rev.Wins = "Updated reflection wins"
-	if err := reviewRepo.CloseDay(ctx, rev); err != nil {
+	if err := reviewRepo.CloseDay(ctx, 1, rev); err != nil {
 		t.Fatalf("re-submitting CloseDay failed: %v", err)
 	}
 
-	fetched, err := reviewRepo.GetByDate(ctx, testDate)
+	fetched, err := reviewRepo.GetByDate(ctx, 1, testDate)
 	if err != nil {
 		t.Fatalf("failed fetching review: %v", err)
 	}

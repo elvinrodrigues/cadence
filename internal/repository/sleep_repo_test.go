@@ -31,11 +31,11 @@ func TestSleepRepoUpsertAndSummary(t *testing.T) {
 	}
 
 	// 1. Initial Insert
-	if err := repo.Upsert(ctx, log1); err != nil {
+	if err := repo.Upsert(ctx, 1, log1); err != nil {
 		t.Fatalf("failed inserting sleep log: %v", err)
 	}
 
-	fetched, err := repo.GetByDate(ctx, "2026-11-20")
+	fetched, err := repo.GetByDate(ctx, 1, "2026-11-20")
 	if err != nil {
 		t.Fatalf("failed fetching sleep log: %v", err)
 	}
@@ -47,11 +47,11 @@ func TestSleepRepoUpsertAndSummary(t *testing.T) {
 	log1.Quality = 5
 	newSleep := wake1.Add(-7 * time.Hour) // edit sleep time
 	log1.SleepAt = newSleep
-	if err := repo.Upsert(ctx, log1); err != nil {
+	if err := repo.Upsert(ctx, 1, log1); err != nil {
 		t.Fatalf("failed updating sleep log: %v", err)
 	}
 
-	fetchedUpdated, err := repo.GetByDate(ctx, "2026-11-20")
+	fetchedUpdated, err := repo.GetByDate(ctx, 1, "2026-11-20")
 	if err != nil {
 		t.Fatalf("failed fetching updated sleep log: %v", err)
 	}
@@ -68,12 +68,12 @@ func TestSleepRepoUpsertAndSummary(t *testing.T) {
 		WakeAt:  wake2,
 		Quality: 2,
 	}
-	if err := repo.Upsert(ctx, log2); err != nil {
+	if err := repo.Upsert(ctx, 1, log2); err != nil {
 		t.Fatalf("failed inserting sleep log 2: %v", err)
 	}
 
 	// 4. Summary calculation
-	summary, err := repo.GetSummary(ctx, "2026-11-20", 8.0)
+	summary, err := repo.GetSummary(ctx, 1, "2026-11-20", 8.0)
 	if err != nil {
 		t.Fatalf("failed getting sleep summary: %v", err)
 	}

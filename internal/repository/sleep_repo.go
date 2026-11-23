@@ -29,11 +29,11 @@ type SleepSummary struct {
 }
 
 // Upsert records or updates a sleep log for a wake date.
-func (r *SleepRepository) Upsert(ctx context.Context, log *models.SleepLog) error {
+func (r *SleepRepository) Upsert(ctx context.Context, uid int64, log *models.SleepLog) error {
 	now := time.Now().UTC()
 	query := `
-		INSERT INTO sleep_logs (date, sleep_at, wake_at, quality, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $5)
+		INSERT INTO sleep_logs (date, sleep_at, wake_at, quality, created_at, updated_at, user_id)
+		VALUES ($1, $2, $3, $4, $5, $5, $6)
 		ON CONFLICT (user_id, date) DO UPDATE SET
 			sleep_at = EXCLUDED.sleep_at,
 			wake_at = EXCLUDED.wake_at,
@@ -43,7 +43,7 @@ func (r *SleepRepository) Upsert(ctx context.Context, log *models.SleepLog) erro
 	`
 	err := r.pool.QueryRow(
 		ctx, query,
-		log.Date, log.SleepAt.UTC(), log.WakeAt.UTC(), log.Quality, now,
+		log.Date, log.SleepAt.UTC(), log.WakeAt.UTC(), log.Quality, now, uid,
 	).Scan(&log.CreatedAt, &log.UpdatedAt)
 
 	if err != nil {
@@ -53,14 +53,14 @@ func (r *SleepRepository) Upsert(ctx context.Context, log *models.SleepLog) erro
 }
 
 // GetByDate retrieves the sleep log for a wake date.
-func (r *SleepRepository) GetByDate(ctx context.Context, dateStr string) (*models.SleepLog, error) {
+func (r *SleepRepository) GetByDate(ctx context.Context, uid int64, dateStr string) (*models.SleepLog, error) {
 	query := `
 		SELECT date::text, sleep_at, wake_at, quality, created_at, updated_at
 		FROM sleep_logs
-		WHERE date = $1
+		WHERE date = $1 AND user_id = $2
 	`
 	var log models.SleepLog
-	err := r.pool.QueryRow(ctx, query, dateStr).Scan(
+	err := r.pool.QueryRow(ctx, query, dateStr, uid).Scan(
 		&log.Date, &log.SleepAt, &log.WakeAt, &log.Quality, &log.CreatedAt, &log.UpdatedAt,
 	)
 	if err != nil {
@@ -73,7 +73,7 @@ func (r *SleepRepository) GetByDate(ctx context.Context, dateStr string) (*model
 }
 
 // GetSummary calculates rolling sleep stats over the 7 days ending on asOfDateStr.
-func (r *SleepRepository) GetSummary(ctx context.Context, asOfDateStr string, targetSleepHours float64) (*SleepSummary, error) {
+func (r *SleepRepository) GetSummary(ctx context.Context, uid int64, asOfDateStr string, targetSleepHours float64) (*SleepSummary, error) {
 	asOfDate, err := time.Parse("2006-01-02", asOfDateStr)
 	if err != nil {
 		return nil, fmt.Errorf("invalid asOfDate: %w", err)
@@ -83,10 +83,10 @@ func (r *SleepRepository) GetSummary(ctx context.Context, asOfDateStr string, ta
 	query := `
 		SELECT date::text, sleep_at, wake_at, quality, created_at, updated_at
 		FROM sleep_logs
-		WHERE date >= $1 AND date <= $2
+		WHERE date >= $1 AND date <= $2 AND user_id = $3
 		ORDER BY date ASC
 	`
-	rows, err := r.pool.Query(ctx, query, startDateStr, asOfDateStr)
+	rows, err := r.pool.Query(ctx, query, startDateStr, asOfDateStr, uid)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query sleep summary: %w", err)
 	}

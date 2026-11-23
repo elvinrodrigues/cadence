@@ -89,7 +89,7 @@ func TestUpdateSettingsValidation(t *testing.T) {
 
 	// 1. Invalid format for target_wake
 	invalidWakePayload := []byte(`{"target_wake": "25:00"}`)
-	req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(invalidWakePayload))
+	req := asOwner(httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(invalidWakePayload)))
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	handler.Update(rr, req)
@@ -100,7 +100,7 @@ func TestUpdateSettingsValidation(t *testing.T) {
 
 	// 2. Invalid format for close_day_time
 	invalidClosePayload := []byte(`{"close_day_time": "not-a-time"}`)
-	req = httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(invalidClosePayload))
+	req = asOwner(httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(invalidClosePayload)))
 	req.Header.Set("Content-Type", "application/json")
 	rr = httptest.NewRecorder()
 	handler.Update(rr, req)
@@ -111,7 +111,7 @@ func TestUpdateSettingsValidation(t *testing.T) {
 
 	// 3. Bedtime == Wake in same request
 	equalPayload := []byte(`{"target_wake": "07:00", "target_bedtime": "07:00"}`)
-	req = httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(equalPayload))
+	req = asOwner(httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(equalPayload)))
 	req.Header.Set("Content-Type", "application/json")
 	rr = httptest.NewRecorder()
 	handler.Update(rr, req)
@@ -122,7 +122,7 @@ func TestUpdateSettingsValidation(t *testing.T) {
 
 	// 4. Update only bedtime to equal existing default wake (06:30, set by migration 000006)
 	equalBedtimePayload := []byte(`{"target_bedtime": "06:30"}`)
-	req = httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(equalBedtimePayload))
+	req = asOwner(httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(equalBedtimePayload)))
 	req.Header.Set("Content-Type", "application/json")
 	rr = httptest.NewRecorder()
 	handler.Update(rr, req)
@@ -137,7 +137,7 @@ func TestUpdateSettingsValidation(t *testing.T) {
 		"target_bedtime": "00:30",
 		"close_day_time": "22:15"
 	}`)
-	req = httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(validPayload))
+	req = asOwner(httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(validPayload)))
 	req.Header.Set("Content-Type", "application/json")
 	rr = httptest.NewRecorder()
 	handler.Update(rr, req)
@@ -165,7 +165,7 @@ func TestUpdateReminderSettingsValidation(t *testing.T) {
 
 	handler := handlers.NewSettingsHandler(repository.NewSettingsRepository(pool))
 	put := func(payload string) int {
-		req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader([]byte(payload)))
+		req := asOwner(httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader([]byte(payload))))
 		req.Header.Set("Content-Type", "application/json")
 		rr := httptest.NewRecorder()
 		handler.Update(rr, req)

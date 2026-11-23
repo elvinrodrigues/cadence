@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -22,24 +23,25 @@ const (
 
 // Store is the database access the scheduler needs (implemented by repository.PushRepository).
 type Store interface {
-	Subscriptions(ctx context.Context) ([]repository.PushSubscription, error)
+	UserIDs(ctx context.Context) ([]int64, error)
+	Subscriptions(ctx context.Context, uid int64) ([]repository.PushSubscription, error)
 	MarkDelivered(ctx context.Context, id int64) error
 	MarkFailed(ctx context.Context, id int64, maxFailures int) error
 	DeleteByID(ctx context.Context, id int64) error
 	Claim(ctx context.Context, key string) (bool, error)
 	PruneLog(ctx context.Context, olderThan time.Duration) error
-	PlannedBlocksAround(ctx context.Context, from, to time.Time) ([]models.Block, error)
-	DayFacts(ctx context.Context, date string, dayStart, dayEnd time.Time) (hasSleep, hasReview bool, unresolved, due, overdue int, err error)
+	PlannedBlocksAround(ctx context.Context, uid int64, from, to time.Time) ([]models.Block, error)
+	DayFacts(ctx context.Context, uid int64, date string, dayStart, dayEnd time.Time) (hasSleep, hasReview bool, unresolved, due, overdue int, err error)
 }
 
-// Settings returns the current settings map.
+// Settings returns a user's settings map.
 type Settings interface {
-	GetAll(ctx context.Context) (map[string]string, error)
+	GetAll(ctx context.Context, uid int64) (map[string]string, error)
 }
 
-// TemplateApplier creates blocks from recurring templates for a week (idempotent, future blocks only).
+// TemplateApplier creates a user's blocks from their recurring templates for a week (idempotent, future blocks only).
 type TemplateApplier interface {
-	ApplyTemplates(ctx context.Context, weekStartKolkata string, nowUTC time.Time) (int, error)
+	ApplyTemplates(ctx context.Context, uid int64, weekStartKolkata string, nowUTC time.Time) (int, error)
 }
 
 // Pusher delivers one encrypted message to one subscription and returns the push service's status code.
@@ -148,21 +150,44 @@ func (s *Scheduler) now() time.Time {
 	return time.Now().UTC()
 }
 
-// Tick runs the once-a-day template application and evaluates and sends reminders for one moment.
+// claimKey keeps each user's reminder log separate (day-based keys would otherwise collide).
+func claimKey(uid int64, key string) string {
+	return fmt.Sprintf("u%d:%s", uid, key)
+}
+
+// Tick runs, for every user, the once-a-day template application and the reminders due at this moment.
+// One user's failure does not stop the others.
 func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
-	settings, err := s.Settings.GetAll(ctx)
+	uids, err := s.Store.UserIDs(ctx)
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, uid := range uids {
+		if err := s.tickUser(ctx, uid, now); err != nil {
+			log.Printf("reminders: user %d: %v", uid, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+func (s *Scheduler) tickUser(ctx context.Context, uid int64, now time.Time) error {
+	settings, err := s.Settings.GetAll(ctx, uid)
 	if err != nil {
 		return err
 	}
 	today := timezone.FormatInKolkata(now, "2006-01-02")
 
 	if s.Templates != nil && settings["auto_apply_templates"] != "false" {
-		if err := s.applyTemplatesOnce(ctx, today, now); err != nil {
-			log.Printf("reminders: templates: %v", err)
+		if err := s.applyTemplatesOnce(ctx, uid, today, now); err != nil {
+			log.Printf("reminders: user %d: templates: %v", uid, err)
 		}
 	}
 
-	subs, err := s.Store.Subscriptions(ctx)
+	subs, err := s.Store.Subscriptions(ctx, uid)
 	if err != nil {
 		return err
 	}
@@ -171,7 +196,7 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 	}
 	prefs := ParsePrefs(settings)
 
-	blocks, err := s.Store.PlannedBlocksAround(ctx, now.Add(-endGrace), now.Add(prefs.Lead))
+	blocks, err := s.Store.PlannedBlocksAround(ctx, uid, now.Add(-endGrace), now.Add(prefs.Lead))
 	if err != nil {
 		return err
 	}
@@ -179,7 +204,7 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	hasSleep, hasReview, unresolved, due, overdue, err := s.Store.DayFacts(ctx, today, dayStart, dayEnd)
+	hasSleep, hasReview, unresolved, due, overdue, err := s.Store.DayFacts(ctx, uid, today, dayStart, dayEnd)
 	if err != nil {
 		return err
 	}
@@ -189,7 +214,7 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) error {
 		HasSleepLog: hasSleep, HasReview: hasReview, UnresolvedToday: unresolved,
 		TasksDueToday: due, TasksOverdue: overdue,
 	}) {
-		fresh, err := s.Store.Claim(ctx, n.Key)
+		fresh, err := s.Store.Claim(ctx, claimKey(uid, n.Key))
 		if err != nil {
 			return err
 		}
@@ -229,8 +254,8 @@ func (s *Scheduler) Send(ctx context.Context, subs []repository.PushSubscription
 
 // applyTemplatesOnce applies recurring templates to this week and next week, once per IST day.
 // Applying is idempotent and only creates future blocks; deleted occurrences stay deleted.
-func (s *Scheduler) applyTemplatesOnce(ctx context.Context, today string, now time.Time) error {
-	fresh, err := s.Store.Claim(ctx, "templates:"+today)
+func (s *Scheduler) applyTemplatesOnce(ctx context.Context, uid int64, today string, now time.Time) error {
+	fresh, err := s.Store.Claim(ctx, claimKey(uid, "templates:"+today))
 	if err != nil || !fresh {
 		return err
 	}
@@ -240,7 +265,7 @@ func (s *Scheduler) applyTemplatesOnce(ctx context.Context, today string, now ti
 	}
 	monday := day.AddDate(0, 0, -(models.TimeWeekdayToCadenceDay(day.Weekday()) - 1))
 	for _, week := range []time.Time{monday, monday.AddDate(0, 0, 7)} {
-		if _, err := s.Templates.ApplyTemplates(ctx, week.Format("2006-01-02"), now); err != nil {
+		if _, err := s.Templates.ApplyTemplates(ctx, uid, week.Format("2006-01-02"), now); err != nil {
 			return err
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"cadence/internal/auth"
 	"cadence/internal/models"
 	"cadence/internal/repository"
 	"cadence/internal/timezone"
@@ -21,7 +22,7 @@ func NewTemplateHandler(repo *repository.TemplateRepository) *TemplateHandler {
 }
 
 func (h *TemplateHandler) List(w http.ResponseWriter, r *http.Request) {
-	templates, err := h.repo.List(r.Context())
+	templates, err := h.repo.List(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list templates"})
 		return
@@ -41,12 +42,16 @@ func (h *TemplateHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Create(r.Context(), &t); err != nil {
+	if err := h.repo.Create(r.Context(), auth.UserID(r.Context()), &t); err != nil {
+		if errors.Is(err, models.ErrCategoryNotFound) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "CATEGORY_NOT_FOUND"})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create template"})
 		return
 	}
 
-	fullT, err := h.repo.GetByID(r.Context(), t.ID)
+	fullT, err := h.repo.GetByID(r.Context(), auth.UserID(r.Context()), t.ID)
 	if err == nil {
 		t = *fullT
 	}
@@ -74,7 +79,11 @@ func (h *TemplateHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Update(r.Context(), &t); err != nil {
+	if err := h.repo.Update(r.Context(), auth.UserID(r.Context()), &t); err != nil {
+		if errors.Is(err, models.ErrCategoryNotFound) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "CATEGORY_NOT_FOUND"})
+			return
+		}
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
@@ -83,7 +92,7 @@ func (h *TemplateHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fullT, err := h.repo.GetByID(r.Context(), id)
+	fullT, err := h.repo.GetByID(r.Context(), auth.UserID(r.Context()), id)
 	if err == nil {
 		t = *fullT
 	}
@@ -99,7 +108,7 @@ func (h *TemplateHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Delete(r.Context(), id); err != nil {
+	if err := h.repo.Delete(r.Context(), auth.UserID(r.Context()), id); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
@@ -120,7 +129,7 @@ func (h *TemplateHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	nowUTC := time.Now().UTC()
-	createdCount, err := h.repo.ApplyTemplates(r.Context(), weekStr, nowUTC)
+	createdCount, err := h.repo.ApplyTemplates(r.Context(), auth.UserID(r.Context()), weekStr, nowUTC)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

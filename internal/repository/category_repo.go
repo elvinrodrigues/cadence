@@ -27,13 +27,14 @@ func NewCategoryRepository(pool *pgxpool.Pool) *CategoryRepository {
 	return &CategoryRepository{pool: pool}
 }
 
-func (r *CategoryRepository) List(ctx context.Context) ([]models.Category, error) {
+func (r *CategoryRepository) List(ctx context.Context, uid int64) ([]models.Category, error) {
 	query := `
 		SELECT id, name, color, type, private, archived, sort_order, created_at, updated_at
 		FROM categories
+		WHERE user_id = $1
 		ORDER BY archived ASC, sort_order ASC, name ASC
 	`
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.pool.Query(ctx, query, uid)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list categories: %w", err)
 	}
@@ -54,14 +55,14 @@ func (r *CategoryRepository) List(ctx context.Context) ([]models.Category, error
 	return categories, nil
 }
 
-func (r *CategoryRepository) GetByID(ctx context.Context, id int64) (*models.Category, error) {
+func (r *CategoryRepository) GetByID(ctx context.Context, uid, id int64) (*models.Category, error) {
 	query := `
 		SELECT id, name, color, type, private, archived, sort_order, created_at, updated_at
 		FROM categories
-		WHERE id = $1
+		WHERE id = $1 AND user_id = $2
 	`
 	var c models.Category
-	err := r.pool.QueryRow(ctx, query, id).Scan(&c.ID, &c.Name, &c.Color, &c.Type, &c.Private, &c.Archived, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, id, uid).Scan(&c.ID, &c.Name, &c.Color, &c.Type, &c.Private, &c.Archived, &c.SortOrder, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -71,14 +72,14 @@ func (r *CategoryRepository) GetByID(ctx context.Context, id int64) (*models.Cat
 	return &c, nil
 }
 
-func (r *CategoryRepository) Create(ctx context.Context, c *models.Category) error {
+func (r *CategoryRepository) Create(ctx context.Context, uid int64, c *models.Category) error {
 	now := time.Now().UTC()
 	query := `
-		INSERT INTO categories (name, color, type, private, archived, sort_order, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+		INSERT INTO categories (name, color, type, private, archived, sort_order, created_at, updated_at, user_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
 		RETURNING id, created_at, updated_at
 	`
-	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, c.Type, c.Private, c.Archived, c.SortOrder, now).Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, c.Type, c.Private, c.Archived, c.SortOrder, now, uid).Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrDuplicateName
@@ -88,15 +89,15 @@ func (r *CategoryRepository) Create(ctx context.Context, c *models.Category) err
 	return nil
 }
 
-func (r *CategoryRepository) Update(ctx context.Context, c *models.Category) error {
+func (r *CategoryRepository) Update(ctx context.Context, uid int64, c *models.Category) error {
 	now := time.Now().UTC()
 	query := `
 		UPDATE categories
 		SET name = $1, color = $2, type = $3, private = $4, archived = $5, sort_order = $6, updated_at = $7
-		WHERE id = $8
+		WHERE id = $8 AND user_id = $9
 		RETURNING created_at, updated_at
 	`
-	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, c.Type, c.Private, c.Archived, c.SortOrder, now, c.ID).Scan(&c.CreatedAt, &c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, c.Name, c.Color, c.Type, c.Private, c.Archived, c.SortOrder, now, c.ID, uid).Scan(&c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -111,19 +112,19 @@ func (r *CategoryRepository) Update(ctx context.Context, c *models.Category) err
 
 // Delete removes a category that no block or template uses. A category with history must be
 // archived instead, so past time keeps its category and every metric stays correct.
-func (r *CategoryRepository) Delete(ctx context.Context, id int64) error {
+func (r *CategoryRepository) Delete(ctx context.Context, uid, id int64) error {
 	query := `
 		DELETE FROM categories c
-		WHERE c.id = $1
+		WHERE c.id = $1 AND c.user_id = $2
 		  AND NOT EXISTS (SELECT 1 FROM blocks WHERE category_id = c.id)
 		  AND NOT EXISTS (SELECT 1 FROM block_templates WHERE category_id = c.id)
 	`
-	cmdTag, err := r.pool.Exec(ctx, query, id)
+	cmdTag, err := r.pool.Exec(ctx, query, id, uid)
 	if err != nil {
 		return fmt.Errorf("failed to delete category: %w", err)
 	}
 	if cmdTag.RowsAffected() == 0 {
-		if _, err := r.GetByID(ctx, id); err != nil {
+		if _, err := r.GetByID(ctx, uid, id); err != nil {
 			return err
 		}
 		return ErrCategoryInUse

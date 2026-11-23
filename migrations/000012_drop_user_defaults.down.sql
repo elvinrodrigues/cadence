@@ -1,0 +1,10 @@
+ALTER TABLE blocks             ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE tasks              ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE categories         ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE block_templates    ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE habits             ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE settings           ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE sleep_logs         ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE daily_reviews      ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE push_subscriptions ALTER COLUMN user_id SET DEFAULT 1;
+ALTER TABLE sessions           ALTER COLUMN user_id SET DEFAULT 1;

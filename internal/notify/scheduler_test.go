@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,9 +20,22 @@ type fakeStore struct {
 	failed    []int64
 	delivered []int64
 	hasSleep  bool
+	users     []int64         // defaults to just user 1
+	asked     map[int64]bool // users whose blocks/facts were read
 }
 
-func (f *fakeStore) Subscriptions(context.Context) ([]repository.PushSubscription, error) {
+func (f *fakeStore) UserIDs(context.Context) ([]int64, error) {
+	if f.users == nil {
+		return []int64{1}, nil
+	}
+	return f.users, nil
+}
+
+// subs belong to user 1; other users have no devices.
+func (f *fakeStore) Subscriptions(_ context.Context, uid int64) ([]repository.PushSubscription, error) {
+	if uid != 1 {
+		return nil, nil
+	}
 	return f.subs, nil
 }
 func (f *fakeStore) MarkDelivered(_ context.Context, id int64) error {
@@ -44,16 +58,20 @@ func (f *fakeStore) Claim(_ context.Context, key string) (bool, error) {
 	return true, nil
 }
 func (f *fakeStore) PruneLog(context.Context, time.Duration) error { return nil }
-func (f *fakeStore) PlannedBlocksAround(context.Context, time.Time, time.Time) ([]models.Block, error) {
+func (f *fakeStore) PlannedBlocksAround(_ context.Context, uid int64, _, _ time.Time) ([]models.Block, error) {
+	if f.asked == nil {
+		f.asked = map[int64]bool{}
+	}
+	f.asked[uid] = true
 	return f.blocks, nil
 }
-func (f *fakeStore) DayFacts(context.Context, string, time.Time, time.Time) (bool, bool, int, int, int, error) {
+func (f *fakeStore) DayFacts(_ context.Context, uid int64, _ string, _, _ time.Time) (bool, bool, int, int, int, error) {
 	return f.hasSleep, false, 0, 0, 0, nil
 }
 
 type fakeSettings map[string]string
 
-func (s fakeSettings) GetAll(context.Context) (map[string]string, error) { return s, nil }
+func (s fakeSettings) GetAll(context.Context, int64) (map[string]string, error) { return s, nil }
 
 type fakePusher struct {
 	codes    map[int64]int
@@ -130,10 +148,14 @@ func TestTickWithoutDevicesDoesNothing(t *testing.T) {
 	}
 }
 
-type fakeApplier struct{ weeks []string }
+type fakeApplier struct {
+	weeks []string
+	users []int64
+}
 
-func (a *fakeApplier) ApplyTemplates(_ context.Context, week string, _ time.Time) (int, error) {
+func (a *fakeApplier) ApplyTemplates(_ context.Context, uid int64, week string, _ time.Time) (int, error) {
 	a.weeks = append(a.weeks, week)
+	a.users = append(a.users, uid)
 	return 0, nil
 }
 
@@ -165,5 +187,43 @@ func TestTemplatesAppliedOncePerDayWithoutDevices(t *testing.T) {
 	_ = s2.Tick(context.Background(), ist(t, "2026-11-25 09:00"))
 	if len(applier2.weeks) != 0 {
 		t.Errorf("auto-apply disabled, but applied %v", applier2.weeks)
+	}
+}
+
+func TestTickRunsPerUser(t *testing.T) {
+	now := ist(t, "2026-11-23 13:57")
+	store := &fakeStore{
+		users:    []int64{1, 2},
+		subs:     []repository.PushSubscription{{ID: 1, Endpoint: "https://push.example/a"}},
+		claimed:  map[string]bool{},
+		blocks:   []models.Block{block(5, "DSA", ist(t, "2026-11-23 14:00"), ist(t, "2026-11-23 15:00"))},
+		hasSleep: true,
+	}
+	applier := &fakeApplier{}
+	pusher := &fakePusher{}
+	s := &Scheduler{Store: store, Settings: fakeSettings(defaults()), Pusher: pusher, Templates: applier}
+
+	if err := s.Tick(context.Background(), now); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	// Templates are applied for each user, two weeks each.
+	if len(applier.users) != 4 || applier.users[0] != 1 || applier.users[2] != 2 {
+		t.Errorf("templates applied for users %v, want [1 1 2 2]", applier.users)
+	}
+	if !store.claimed["u1:templates:2026-11-23"] || !store.claimed["u2:templates:2026-11-23"] {
+		t.Errorf("expected per-user template claims, got %v", store.claimed)
+	}
+	// Only user 1 has a device: their reminder is claimed under their own key; user 2's
+	// blocks are never even read because nothing could be delivered.
+	if len(pusher.payloads) != 1 {
+		t.Fatalf("expected one push (user 1's device), got %d", len(pusher.payloads))
+	}
+	for key := range store.claimed {
+		if !strings.HasPrefix(key, "u1:") && !strings.HasPrefix(key, "u2:templates:") {
+			t.Errorf("unexpected claim key %q", key)
+		}
+	}
+	if store.asked[2] {
+		t.Errorf("user 2 has no devices; their blocks should not be loaded")
 	}
 }

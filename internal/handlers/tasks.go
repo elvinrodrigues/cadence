@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"cadence/internal/auth"
 	"cadence/internal/models"
 	"cadence/internal/repository"
 	"cadence/internal/timezone"
@@ -45,7 +46,7 @@ func writeTaskError(w http.ResponseWriter, err error, fallback string) {
 // List handles GET /api/tasks?status=open|done|dropped|all|overdue&focus_date=YYYY-MM-DD
 func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	tasks, err := h.repo.List(r.Context(), repository.TaskFilter{
+	tasks, err := h.repo.List(r.Context(), auth.UserID(r.Context()), repository.TaskFilter{
 		Status:    q.Get("status"),
 		FocusDate: q.Get("focus_date"),
 		Today:     timezone.FormatInKolkata(time.Now().UTC(), "2006-01-02"),
@@ -62,7 +63,7 @@ func (h *TaskHandler) Get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	t, err := h.repo.GetByID(r.Context(), id)
+	t, err := h.repo.GetByID(r.Context(), auth.UserID(r.Context()), id)
 	if err != nil {
 		writeTaskError(w, err, "failed to get task")
 		return
@@ -80,7 +81,7 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	created, err := h.repo.Create(r.Context(), &t)
+	created, err := h.repo.Create(r.Context(), auth.UserID(r.Context()), &t)
 	if err != nil {
 		if errors.Is(err, models.ErrCategoryNotFound) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -108,7 +109,7 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	updated, err := h.repo.Update(r.Context(), &t)
+	updated, err := h.repo.Update(r.Context(), auth.UserID(r.Context()), &t)
 	if err != nil {
 		if errors.Is(err, models.ErrCategoryNotFound) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -137,7 +138,7 @@ func (h *TaskHandler) SetStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": models.ErrInvalidTaskState.Error()})
 		return
 	}
-	t, err := h.repo.SetStatus(r.Context(), id, body.Status, time.Now().UTC())
+	t, err := h.repo.SetStatus(r.Context(), auth.UserID(r.Context()), id, body.Status, time.Now().UTC())
 	if err != nil {
 		writeTaskError(w, err, "failed to update task status")
 		return
@@ -162,7 +163,7 @@ func (h *TaskHandler) SetFocus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "date must be YYYY-MM-DD"})
 		return
 	}
-	t, err := h.repo.SetFocus(r.Context(), id, body.Date)
+	t, err := h.repo.SetFocus(r.Context(), auth.UserID(r.Context()), id, body.Date)
 	if err != nil {
 		if errors.Is(err, models.ErrTaskNotFound) || errors.Is(err, models.ErrTaskTop3Full) {
 			writeTaskError(w, err, "")
@@ -179,7 +180,7 @@ func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.repo.Delete(r.Context(), id); err != nil {
+	if err := h.repo.Delete(r.Context(), auth.UserID(r.Context()), id); err != nil {
 		writeTaskError(w, err, "failed to delete task")
 		return
 	}

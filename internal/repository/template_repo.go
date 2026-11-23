@@ -21,16 +21,17 @@ func NewTemplateRepository(pool *pgxpool.Pool) *TemplateRepository {
 	return &TemplateRepository{pool: pool}
 }
 
-func (r *TemplateRepository) List(ctx context.Context) ([]models.Template, error) {
+func (r *TemplateRepository) List(ctx context.Context, uid int64) ([]models.Template, error) {
 	query := `
 		SELECT t.id, t.title, t.category_id, c.name, c.color,
 		       t.weekdays, t.start_time::text, t.end_time::text, t.active,
 		       t.created_at, t.updated_at
 		FROM block_templates t
 		LEFT JOIN categories c ON t.category_id = c.id
+		WHERE t.user_id = $1
 		ORDER BY t.start_time ASC, t.id ASC
 	`
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.pool.Query(ctx, query, uid)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query templates: %w", err)
 	}
@@ -64,17 +65,17 @@ func (r *TemplateRepository) List(ctx context.Context) ([]models.Template, error
 	return templates, nil
 }
 
-func (r *TemplateRepository) GetByID(ctx context.Context, id int64) (*models.Template, error) {
+func (r *TemplateRepository) GetByID(ctx context.Context, uid, id int64) (*models.Template, error) {
 	query := `
 		SELECT t.id, t.title, t.category_id, c.name, c.color,
 		       t.weekdays, t.start_time::text, t.end_time::text, t.active,
 		       t.created_at, t.updated_at
 		FROM block_templates t
 		LEFT JOIN categories c ON t.category_id = c.id
-		WHERE t.id = $1
+		WHERE t.id = $1 AND t.user_id = $2
 	`
 	var t models.Template
-	err := r.pool.QueryRow(ctx, query, id).Scan(
+	err := r.pool.QueryRow(ctx, query, id, uid).Scan(
 		&t.ID, &t.Title, &t.CategoryID, &t.CategoryName, &t.CategoryColor,
 		&t.Weekdays, &t.StartTime, &t.EndTime, &t.Active,
 		&t.CreatedAt, &t.UpdatedAt,
@@ -94,17 +95,20 @@ func (r *TemplateRepository) GetByID(ctx context.Context, id int64) (*models.Tem
 	return &t, nil
 }
 
-func (r *TemplateRepository) Create(ctx context.Context, t *models.Template) error {
+func (r *TemplateRepository) Create(ctx context.Context, uid int64, t *models.Template) error {
 	now := time.Now().UTC()
+	if err := checkOwnedRefs(ctx, r.pool, uid, t.CategoryID, nil); err != nil {
+		return err
+	}
 	query := `
 		INSERT INTO block_templates (
-			title, category_id, weekdays, start_time, end_time, active, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+			title, category_id, weekdays, start_time, end_time, active, created_at, updated_at, user_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
 		RETURNING id, created_at, updated_at
 	`
 	err := r.pool.QueryRow(
 		ctx, query,
-		t.Title, t.CategoryID, t.Weekdays, t.StartTime, t.EndTime, t.Active, now,
+		t.Title, t.CategoryID, t.Weekdays, t.StartTime, t.EndTime, t.Active, now, uid,
 	).Scan(&t.ID, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to insert template: %w", err)
@@ -112,18 +116,21 @@ func (r *TemplateRepository) Create(ctx context.Context, t *models.Template) err
 	return nil
 }
 
-func (r *TemplateRepository) Update(ctx context.Context, t *models.Template) error {
+func (r *TemplateRepository) Update(ctx context.Context, uid int64, t *models.Template) error {
 	now := time.Now().UTC()
+	if err := checkOwnedRefs(ctx, r.pool, uid, t.CategoryID, nil); err != nil {
+		return err
+	}
 	query := `
 		UPDATE block_templates
 		SET title = $1, category_id = $2, weekdays = $3, start_time = $4,
 		    end_time = $5, active = $6, updated_at = $7
-		WHERE id = $8
+		WHERE id = $8 AND user_id = $9
 		RETURNING updated_at
 	`
 	err := r.pool.QueryRow(
 		ctx, query,
-		t.Title, t.CategoryID, t.Weekdays, t.StartTime, t.EndTime, t.Active, now, t.ID,
+		t.Title, t.CategoryID, t.Weekdays, t.StartTime, t.EndTime, t.Active, now, t.ID, uid,
 	).Scan(&t.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -135,35 +142,37 @@ func (r *TemplateRepository) Update(ctx context.Context, t *models.Template) err
 }
 
 // Delete removes a template, deletes its future planned blocks, and preserves past/done/skipped blocks.
-func (r *TemplateRepository) Delete(ctx context.Context, id int64) error {
+func (r *TemplateRepository) Delete(ctx context.Context, uid, id int64) error {
 	now := time.Now().UTC()
-
-	// 1. Delete future planned blocks created from this template
-	delBlocksQuery := `
-		DELETE FROM blocks
-		WHERE template_id = $1 AND status = 'planned' AND start_at > $2
-	`
-	_, err := r.pool.Exec(ctx, delBlocksQuery, id, now)
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
+		return fmt.Errorf("failed to begin template delete: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	// 1. Delete the owner's future planned blocks created from this template.
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM blocks
+		WHERE template_id = $1 AND user_id = $2 AND status = 'planned' AND start_at > $3`, id, uid, now); err != nil {
 		return fmt.Errorf("failed to clean future planned blocks for template: %w", err)
 	}
 
-	// 2. Delete template. Existing historical/done blocks have template_id set to NULL by ON DELETE SET NULL.
-	delTemplateQuery := `DELETE FROM block_templates WHERE id = $1`
-	cmdTag, err := r.pool.Exec(ctx, delTemplateQuery, id)
+	// 2. Delete the template (only the owner's; otherwise nothing above is kept).
+	// Historical/done blocks keep their data: template_id is set to NULL by ON DELETE SET NULL.
+	cmdTag, err := tx.Exec(ctx, `DELETE FROM block_templates WHERE id = $1 AND user_id = $2`, id, uid)
 	if err != nil {
 		return fmt.Errorf("failed to delete template: %w", err)
 	}
 	if cmdTag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 // ApplyTemplates generates blocks for the 7-day week starting from weekStartKolkata (YYYY-MM-DD).
 // - Only creates blocks that start in the future (start_at > nowUTC).
 // - Sets template_date and relies on UNIQUE (template_id, template_date) ON CONFLICT DO NOTHING for idempotency.
-func (r *TemplateRepository) ApplyTemplates(ctx context.Context, weekStartKolkata string, nowUTC time.Time) (int, error) {
+func (r *TemplateRepository) ApplyTemplates(ctx context.Context, uid int64, weekStartKolkata string, nowUTC time.Time) (int, error) {
 	parsedDate, err := time.ParseInLocation("2006-01-02", weekStartKolkata, timezone.KolkataLocation)
 	if err != nil {
 		return 0, fmt.Errorf("invalid week start date: %w", err)
@@ -174,7 +183,7 @@ func (r *TemplateRepository) ApplyTemplates(ctx context.Context, weekStartKolkat
 	monday := parsedDate.AddDate(0, 0, -(weekday - 1))
 
 	// Fetch all active templates
-	templates, err := r.List(ctx)
+	templates, err := r.List(ctx, uid)
 	if err != nil {
 		return 0, fmt.Errorf("failed to load templates for apply: %w", err)
 	}
@@ -193,9 +202,9 @@ func (r *TemplateRepository) ApplyTemplates(ctx context.Context, weekStartKolkat
 	insertQuery := `
 		INSERT INTO blocks (
 			title, category_id, start_at, end_at, status,
-			template_id, template_date, note
+			template_id, template_date, note, user_id
 		)
-		SELECT $1, $2, $3, $4, 'planned', $5, $6, ''
+		SELECT $1, $2, $3, $4, 'planned', $5, $6, '', $7
 		WHERE NOT EXISTS (
 			SELECT 1 FROM template_skips
 			WHERE template_id = $5 AND template_date = $6
@@ -256,7 +265,7 @@ func (r *TemplateRepository) ApplyTemplates(ctx context.Context, weekStartKolkat
 
 			cmdTag, err := r.pool.Exec(
 				ctx, insertQuery,
-				t.Title, t.CategoryID, startUTC, endUTC, t.ID, dayDateStr,
+				t.Title, t.CategoryID, startUTC, endUTC, t.ID, dayDateStr, uid,
 			)
 			if err != nil {
 				return createdCount, fmt.Errorf("failed inserting template block: %w", err)

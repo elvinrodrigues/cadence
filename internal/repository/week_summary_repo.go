@@ -13,7 +13,7 @@ import (
 const minutesExpr = `EXTRACT(EPOCH FROM (b.end_at - b.start_at)) / 60`
 
 // WeekSummary aggregates one Monday–Sunday week (IST). monday must be a Monday (YYYY-MM-DD).
-func (r *ReviewRepository) WeekSummary(ctx context.Context, monday string, now time.Time) (*models.WeekSummary, error) {
+func (r *ReviewRepository) WeekSummary(ctx context.Context, uid int64, monday string, now time.Time) (*models.WeekSummary, error) {
 	start, _, err := timezone.DayBoundsKolkata(monday)
 	if err != nil {
 		return nil, err
@@ -39,9 +39,9 @@ func (r *ReviewRepository) WeekSummary(ctx context.Context, monday string, now t
 		       ROUND(COALESCE(SUM(`+minutesExpr+`) FILTER (WHERE b.status = 'skipped'), 0))::int
 		FROM blocks b
 		LEFT JOIN categories c ON c.id = b.category_id
-		WHERE b.start_at >= $1 AND b.start_at < $2
+		WHERE b.start_at >= $1 AND b.start_at < $2 AND b.user_id = $3
 		GROUP BY 1
-		ORDER BY 1`, start, end)
+		ORDER BY 1`, start, end, uid)
 	if err != nil {
 		return nil, fmt.Errorf("week by type: %w", err)
 	}
@@ -69,9 +69,9 @@ func (r *ReviewRepository) WeekSummary(ctx context.Context, monday string, now t
 		       ROUND(COALESCE(SUM(`+minutesExpr+`) FILTER (WHERE b.kind = 'logged'), 0))::int
 		FROM blocks b
 		LEFT JOIN categories c ON c.id = b.category_id
-		WHERE b.start_at >= $1 AND b.start_at < $2
+		WHERE b.start_at >= $1 AND b.start_at < $2 AND b.user_id = $3
 		GROUP BY c.id, c.name, c.color, c.type, c.private
-		ORDER BY 7 DESC, 6 DESC`, start, end)
+		ORDER BY 7 DESC, 6 DESC`, start, end, uid)
 	if err != nil {
 		return nil, fmt.Errorf("week by category: %w", err)
 	}
@@ -106,7 +106,7 @@ func (r *ReviewRepository) WeekSummary(ctx context.Context, monday string, now t
 			ROUND((AVG(EXTRACT(EPOCH FROM (b.actual_start_at - b.start_at)) / 60)
 			      FILTER (WHERE b.actual_start_at IS NOT NULL))::numeric, 1)::float8
 		FROM blocks b
-		WHERE b.start_at >= $1 AND b.start_at < $2`, start, end, now.UTC(),
+		WHERE b.start_at >= $1 AND b.start_at < $2 AND b.user_id = $4`, start, end, now.UTC(), uid,
 	).Scan(&ws.Blocks.Planned, &ws.Blocks.Done, &ws.Blocks.Partial, &ws.Blocks.Skipped,
 		&ws.Blocks.Unresolved, &ws.Blocks.Upcoming, &ws.Blocks.Logged,
 		&ws.Actual.TrackedBlocks, &ws.Actual.PlannedMin, &ws.Actual.ActualMin, &avgDelay)
@@ -118,8 +118,8 @@ func (r *ReviewRepository) WeekSummary(ctx context.Context, monday string, now t
 	// Skip reasons.
 	rows, err = r.pool.Query(ctx, `
 		SELECT skip_reason, COUNT(*) FROM blocks
-		WHERE status = 'skipped' AND skip_reason IS NOT NULL AND start_at >= $1 AND start_at < $2
-		GROUP BY skip_reason`, start, end)
+		WHERE status = 'skipped' AND skip_reason IS NOT NULL AND start_at >= $1 AND start_at < $2 AND user_id = $3
+		GROUP BY skip_reason`, start, end, uid)
 	if err != nil {
 		return nil, fmt.Errorf("week skip reasons: %w", err)
 	}
@@ -137,7 +137,7 @@ func (r *ReviewRepository) WeekSummary(ctx context.Context, monday string, now t
 	// Day reviews.
 	rows, err = r.pool.Query(ctx, `
 		SELECT date::text, rating, wins, misses, count_unresolved FROM daily_reviews
-		WHERE date BETWEEN $1::date AND $2::date ORDER BY date`, monday, sunday)
+		WHERE date BETWEEN $1::date AND $2::date AND user_id = $3 ORDER BY date`, monday, sunday, uid)
 	if err != nil {
 		return nil, fmt.Errorf("week reviews: %w", err)
 	}
@@ -164,7 +164,7 @@ func (r *ReviewRepository) WeekSummary(ctx context.Context, monday string, now t
 		       ROUND(AVG(EXTRACT(EPOCH FROM (wake_at - sleep_at)) / 3600)::numeric, 1)::float8,
 		       COUNT(*) FILTER (WHERE wake_at - sleep_at < INTERVAL '6 hours'),
 		       ROUND(AVG(quality)::numeric, 1)::float8
-		FROM sleep_logs WHERE date BETWEEN $1::date AND $2::date`, monday, sunday,
+		FROM sleep_logs WHERE date BETWEEN $1::date AND $2::date AND user_id = $3`, monday, sunday, uid,
 	).Scan(&ws.Sleep.Nights, &ws.Sleep.AvgHours, &ws.Sleep.UnderSix, &ws.Sleep.AvgQuality)
 	if err != nil {
 		return nil, fmt.Errorf("week sleep: %w", err)
@@ -176,7 +176,7 @@ func (r *ReviewRepository) WeekSummary(ctx context.Context, monday string, now t
 			COUNT(*) FILTER (WHERE status = 'done' AND done_at >= $1 AND done_at < $2),
 			COUNT(*) FILTER (WHERE created_at >= $1 AND created_at < $2),
 			COUNT(*) FILTER (WHERE status = 'open' AND due_date < $3::date)
-		FROM tasks`, start, end, today,
+		FROM tasks WHERE user_id = $4`, start, end, today, uid,
 	).Scan(&ws.Tasks.Completed, &ws.Tasks.Created, &ws.Tasks.OverdueOpen)
 	if err != nil {
 		return nil, fmt.Errorf("week tasks: %w", err)

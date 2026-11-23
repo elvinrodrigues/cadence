@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"cadence/internal/auth"
 	"cadence/internal/models"
 	"cadence/internal/repository"
 	"cadence/internal/timezone"
@@ -32,7 +33,7 @@ func (h *ReviewHandler) GetDay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	review, err := h.repo.GetByDate(r.Context(), dateStr)
+	review, err := h.repo.GetByDate(r.Context(), auth.UserID(r.Context()), dateStr)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "daily review not found"})
@@ -74,7 +75,7 @@ func (h *ReviewHandler) CloseDay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.CloseDay(r.Context(), &review); err != nil {
+	if err := h.repo.CloseDay(r.Context(), auth.UserID(r.Context()), &review); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to close day"})
 		return
 	}
@@ -96,7 +97,7 @@ func (h *ReviewHandler) GetWeek(w http.ResponseWriter, r *http.Request) {
 	}
 	monday := day.AddDate(0, 0, -(models.TimeWeekdayToCadenceDay(day.Weekday()) - 1)).Format("2006-01-02")
 
-	summary, err := h.repo.WeekSummary(r.Context(), monday, now)
+	summary, err := h.repo.WeekSummary(r.Context(), auth.UserID(r.Context()), monday, now)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to build week summary"})
 		return

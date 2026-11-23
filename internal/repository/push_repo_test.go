@@ -20,14 +20,14 @@ func TestPushRepository(t *testing.T) {
 	repo := repository.NewPushRepository(pool)
 
 	sub := repository.PushSubscription{Endpoint: "https://fcm.googleapis.com/fcm/send/abc", P256dh: "key1", Auth: "auth1"}
-	if err := repo.Subscribe(ctx, sub, "test-agent"); err != nil {
+	if err := repo.Subscribe(ctx, 1, sub, "test-agent"); err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
 	sub.P256dh = "key2"
-	if err := repo.Subscribe(ctx, sub, "test-agent"); err != nil {
+	if err := repo.Subscribe(ctx, 1, sub, "test-agent"); err != nil {
 		t.Fatalf("re-subscribe: %v", err)
 	}
-	subs, err := repo.Subscriptions(ctx)
+	subs, err := repo.Subscriptions(ctx, 1)
 	if err != nil || len(subs) != 1 || subs[0].P256dh != "key2" {
 		t.Fatalf("expected one updated subscription, got %+v err=%v", subs, err)
 	}
@@ -43,15 +43,15 @@ func TestPushRepository(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		_ = repo.MarkFailed(ctx, subs[0].ID, 5)
 	}
-	if left, _ := repo.Subscriptions(ctx); len(left) != 1 {
+	if left, _ := repo.Subscriptions(ctx, 1); len(left) != 1 {
 		t.Fatalf("subscription removed too early")
 	}
 	_ = repo.MarkFailed(ctx, subs[0].ID, 5)
-	if left, _ := repo.Subscriptions(ctx); len(left) != 0 {
+	if left, _ := repo.Subscriptions(ctx, 1); len(left) != 0 {
 		t.Errorf("subscription should be removed after 5 failures")
 	}
 
-	if err := repo.Unsubscribe(ctx, "https://nope.example/x"); err != nil {
+	if err := repo.Unsubscribe(ctx, 1, "https://nope.example/x"); err != nil {
 		t.Errorf("unsubscribing an unknown endpoint should be a no-op: %v", err)
 	}
 }
@@ -95,11 +95,11 @@ func TestReminderInputs(t *testing.T) {
 		if err := b.Validate(); err != nil {
 			t.Fatalf("validate: %v", err)
 		}
-		if err := blocks.Create(ctx, b); err != nil {
+		if err := blocks.Create(ctx, 1, b); err != nil {
 			t.Fatalf("create: %v", err)
 		}
 	}
-	got, err := repo.PlannedBlocksAround(ctx, now.Add(-15*time.Minute), now.Add(5*time.Minute))
+	got, err := repo.PlannedBlocksAround(ctx, 1, now.Add(-15*time.Minute), now.Add(5*time.Minute))
 	if err != nil {
 		t.Fatalf("around: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestReminderInputs(t *testing.T) {
 		newTask(t, tasks, tk)
 	}
 	start, _ := time.Parse(time.RFC3339, "2026-11-22T18:30:00Z")
-	_, _, _, due, overdue, err := repo.DayFacts(ctx, today, start, start.Add(24*time.Hour))
+	_, _, _, due, overdue, err := repo.DayFacts(ctx, 1, today, start, start.Add(24*time.Hour))
 	if err != nil || due != 1 || overdue != 1 {
 		t.Errorf("due=%d overdue=%d err=%v, want 1 and 1", due, overdue, err)
 	}

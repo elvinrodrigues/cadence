@@ -101,7 +101,7 @@ func TestWeekEndpointMidWeekDateAlignment(t *testing.T) {
 		EndAt:   startUTC.Add(5 * time.Hour),                // 10:30 IST
 		Status:  models.StatusPlanned,
 	}
-	if err := blockRepo.Create(ctx, block); err != nil {
+	if err := blockRepo.Create(ctx, 1, block); err != nil {
 		t.Fatalf("failed to create block: %v", err)
 	}
 
@@ -110,7 +110,7 @@ func TestWeekEndpointMidWeekDateAlignment(t *testing.T) {
 	testDates := []string{"2026-11-18", "2026-11-19", "2026-11-21", "2026-11-22"}
 
 	for _, dateQuery := range testDates {
-		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/blocks/week?date=%s", dateQuery), nil)
+		req := asOwner(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/blocks/week?date=%s", dateQuery), nil))
 		rr := httptest.NewRecorder()
 		handler.Week(rr, req)
 
@@ -182,7 +182,7 @@ func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
 		EndAt:   now.Add(6 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := blockRepo.Create(ctx, nearBlock); err != nil {
+	if err := blockRepo.Create(ctx, 1, nearBlock); err != nil {
 		t.Fatalf("failed creating near block: %v", err)
 	}
 
@@ -192,7 +192,7 @@ func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
 	}
 
 	// Try deleting it via DELETE /api/blocks/{id} -> Expect 409 Conflict
-	reqNear := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", nearBlock.ID), nil)
+	reqNear := asOwner(httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", nearBlock.ID), nil))
 	reqNear.SetPathValue("id", fmt.Sprintf("%d", nearBlock.ID))
 	rrNear := httptest.NewRecorder()
 	blockHandler.Delete(rrNear, reqNear)
@@ -216,12 +216,12 @@ func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
 		EndAt:   now.Add(49 * time.Hour),
 		Status:  models.StatusPlanned,
 	}
-	if err := blockRepo.Create(ctx, futureBlock); err != nil {
+	if err := blockRepo.Create(ctx, 1, futureBlock); err != nil {
 		t.Fatalf("failed creating future block: %v", err)
 	}
 
 	// Try deleting it -> Expect 200 OK
-	reqFuture := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", futureBlock.ID), nil)
+	reqFuture := asOwner(httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", futureBlock.ID), nil))
 	reqFuture.SetPathValue("id", fmt.Sprintf("%d", futureBlock.ID))
 	rrFuture := httptest.NewRecorder()
 	blockHandler.Delete(rrFuture, reqFuture)
@@ -250,7 +250,7 @@ func TestCreateIgnoresClientMoveAndTemplateFields(t *testing.T) {
 		"template_id":   42,
 		"template_date": "2026-01-01",
 	})
-	req := httptest.NewRequest(http.MethodPost, "/api/blocks", bytes.NewReader(payload))
+	req := asOwner(httptest.NewRequest(http.MethodPost, "/api/blocks", bytes.NewReader(payload)))
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	handler.Create(rr, req)
@@ -281,12 +281,12 @@ func TestBlockSkipNoteEndpoint(t *testing.T) {
 	now := time.Now().UTC()
 
 	b := &models.Block{Title: "Reading", StartAt: now.Add(-2 * time.Hour), EndAt: now.Add(-1 * time.Hour), Status: models.StatusPlanned}
-	if err := blockRepo.Create(ctx, b); err != nil {
+	if err := blockRepo.Create(ctx, 1, b); err != nil {
 		t.Fatalf("failed creating block: %v", err)
 	}
 
 	patch := func(body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/blocks/%d/status", b.ID), bytes.NewBufferString(body))
+		req := asOwner(httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/blocks/%d/status", b.ID), bytes.NewBufferString(body)))
 		req.SetPathValue("id", fmt.Sprintf("%d", b.ID))
 		rr := httptest.NewRecorder()
 		blockHandler.UpdateStatus(rr, req)
