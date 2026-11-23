@@ -340,7 +340,7 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                                 className="move-pill"
                                 style={{ fontSize: '0.65rem' }}
                               >
-                                Moved {b.move_count}/2
+                                Moved {b.move_count}×
                               </span>
                             ) : null}
                           </div>

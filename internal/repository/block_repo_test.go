@@ -156,7 +156,7 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 		t.Errorf("expected debt block ID %d, got %d", debtBlock.ID, debtList[0].ID)
 	}
 
-	// Test Move Limit on futureBlock
+	// Moves within 24h are counted, with no maximum
 	// Move 1
 	m1, err := repo.Move(ctx, 1, futureBlock.ID, now.Add(4*time.Hour), now.Add(5*time.Hour))
 	if err != nil {
@@ -175,17 +175,17 @@ func TestDebtQueryAndMoveLimit(t *testing.T) {
 		t.Errorf("expected MoveCount = 2, got %d", m2.MoveCount)
 	}
 
-	// Move 3 (must fail atomically with ErrMaxMovesExceeded)
-	_, err = repo.Move(ctx, 1, futureBlock.ID, now.Add(8*time.Hour), now.Add(9*time.Hour))
-	if err == nil {
-		t.Fatalf("expected 3rd move to fail with ErrMaxMovesExceeded")
+	// Move 3: allowed (no move limit), still counted
+	m3, err := repo.Move(ctx, 1, futureBlock.ID, now.Add(8*time.Hour), now.Add(9*time.Hour))
+	if err != nil {
+		t.Fatalf("third move failed: %v", err)
 	}
-	if !errors.Is(err, models.ErrMaxMovesExceeded) {
-		t.Errorf("expected ErrMaxMovesExceeded, got: %v", err)
+	if m3.MoveCount != 3 {
+		t.Errorf("expected MoveCount = 3, got %d", m3.MoveCount)
 	}
 }
 
-func TestConcurrentMoveLimit(t *testing.T) {
+func TestConcurrentMovesAreAllCounted(t *testing.T) {
 	pool, cleanup := setupIsolatedTestDB(t)
 	if pool == nil {
 		return
@@ -196,7 +196,6 @@ func TestConcurrentMoveLimit(t *testing.T) {
 	repo := repository.NewBlockRepository(pool)
 	now := time.Now().UTC()
 
-	// Create a block that already has move_count = 1 (only 1 move remaining before limit of 2)
 	b := &models.Block{
 		Title:     "Concurrent Move Test Block",
 		StartAt:   now.Add(1 * time.Hour),
@@ -211,7 +210,6 @@ func TestConcurrentMoveLimit(t *testing.T) {
 	const concurrency = 10
 	var wg sync.WaitGroup
 	var successCount int32
-	var limitExceededCount int32
 
 	wg.Add(concurrency)
 	for i := 0; i < concurrency; i++ {
@@ -221,33 +219,23 @@ func TestConcurrentMoveLimit(t *testing.T) {
 			_, err := repo.Move(ctx, 1, b.ID, now.Add(offset), now.Add(offset+time.Hour))
 			if err == nil {
 				atomic.AddInt32(&successCount, 1)
-			} else if errors.Is(err, models.ErrMaxMovesExceeded) {
-				atomic.AddInt32(&limitExceededCount, 1)
 			} else {
 				t.Errorf("unexpected error in concurrent move: %v", err)
 			}
 		}(slotOffset)
 	}
-
 	wg.Wait()
 
-	// Exactly 1 request should have succeeded (moving from move_count 1 -> 2)
-	if successCount != 1 {
-		t.Errorf("expected exactly 1 success under concurrency, got %d", successCount)
+	if successCount != concurrency {
+		t.Errorf("expected all %d moves to succeed, got %d", concurrency, successCount)
 	}
-
-	// The remaining 9 requests must have been rejected atomically
-	if limitExceededCount != concurrency-1 {
-		t.Errorf("expected %d rejections, got %d", concurrency-1, limitExceededCount)
-	}
-
-	// Final verification in DB: move_count must be exactly 2
+	// Every move started within 24h of the block, so none may be lost from the count.
 	finalBlock, err := repo.GetByID(ctx, 1, b.ID)
 	if err != nil {
 		t.Fatalf("failed to fetch final block: %v", err)
 	}
-	if finalBlock.MoveCount != 2 {
-		t.Errorf("expected final move_count = 2, got %d", finalBlock.MoveCount)
+	if finalBlock.MoveCount != 1+concurrency {
+		t.Errorf("expected final move_count = %d, got %d", 1+concurrency, finalBlock.MoveCount)
 	}
 }
 
@@ -302,7 +290,7 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 		t.Errorf("expected move_count to remain 0, got %d", m3.MoveCount)
 	}
 
-	// Now the block starts in 5 hours (<= 24h away). Moving it now counts against the limit!
+	// Now the block starts in 5 hours (<= 24h away). Moving it now is counted.
 	m4, err := repo.Move(ctx, 1, b.ID, now.Add(8*time.Hour), now.Add(10*time.Hour))
 	if err != nil {
 		t.Fatalf("late move 1 failed: %v", err)
@@ -320,13 +308,13 @@ func TestEarlyReschedulingIsFree(t *testing.T) {
 		t.Errorf("expected move_count = 2, got %d", m5.MoveCount)
 	}
 
-	// Third late move: MUST fail with ErrMaxMovesExceeded
-	_, err = repo.Move(ctx, 1, b.ID, now.Add(15*time.Hour), now.Add(17*time.Hour))
-	if err == nil {
-		t.Fatalf("expected 3rd late move to fail with ErrMaxMovesExceeded")
+	// Third late move: allowed, move_count goes 2 -> 3
+	m6, err := repo.Move(ctx, 1, b.ID, now.Add(15*time.Hour), now.Add(17*time.Hour))
+	if err != nil {
+		t.Fatalf("late move 3 failed: %v", err)
 	}
-	if !errors.Is(err, models.ErrMaxMovesExceeded) {
-		t.Errorf("expected ErrMaxMovesExceeded, got: %v", err)
+	if m6.MoveCount != 3 {
+		t.Errorf("expected move_count = 3, got %d", m6.MoveCount)
 	}
 }
 

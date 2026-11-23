@@ -144,7 +144,7 @@ type statusUpdateRequest struct {
 }
 
 // MaxSkipNoteLen caps the optional skip note (matches the database check).
-const MaxSkipNoteLen = 500
+const MaxSkipNoteLen = models.MaxSkipNoteLength
 
 // UpdateStatus handles PATCH /api/blocks/{id}/status.
 func (h *BlockHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
@@ -216,13 +216,6 @@ func (h *BlockHandler) Move(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, models.ErrBlockRunning) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "BLOCK_RUNNING"})
-			return
-		}
-		if errors.Is(err, models.ErrMaxMovesExceeded) {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error": err.Error(),
-				"code":  "MAX_MOVES_EXCEEDED",
-			})
 			return
 		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -528,4 +521,37 @@ func (h *BlockHandler) Running(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, b)
+}
+
+type replanRequest struct {
+	Moves []repository.ReplanMove `json:"moves"`
+	Drops []repository.ReplanDrop `json:"drops"`
+}
+
+// Replan handles POST /api/blocks/replan: shift and drop several of today's blocks at once,
+// all-or-nothing.
+func (h *BlockHandler) Replan(w http.ResponseWriter, r *http.Request) {
+	var req replanRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	for i := range req.Drops {
+		req.Drops[i].Note = strings.TrimSpace(req.Drops[i].Note)
+	}
+	if err := repository.ValidateReplan(req.Moves, req.Drops); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	err := h.repo.Replan(r.Context(), auth.UserID(r.Context()), req.Moves, req.Drops, time.Now().UTC())
+	var conflict *repository.ErrReplanConflict
+	if errors.As(err, &conflict) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "REPLAN_CONFLICT", "block_id": conflict.BlockID})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to re-plan"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"moved": len(req.Moves), "dropped": len(req.Drops)})
 }

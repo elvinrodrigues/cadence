@@ -121,9 +121,9 @@ export function BlockCard({
   const movedBadge =
     !isLogged && block.move_count > 0 ? (
       <span
-        className={`bcard-badge ${block.move_count >= 2 ? 'is-maxed' : ''}`}
+        className={`bcard-badge ${block.move_count >= 3 ? 'is-maxed' : ''}`}
       >
-        Moved {block.move_count}/2
+        Moved {block.move_count}×
       </span>
     ) : null;
 

@@ -7,7 +7,7 @@ Cadence is a **plan → do → review** system designed for daily execution, not
 
 - **Timeblocking**: 45–120 minute verb+outcome blocks.
 - **Accountability**: Unresolved past blocks become visual "debt".
-- **Discipline**: Strict move rules (maximum 2 moves per block) and skip reason tracking.
+- **Discipline**: Moves within 24h of a block are counted, plus skip reason tracking and a one-tap re-plan of the rest of the day.
 - **Review**: Daily closeout with sleep logs, habit streaks, and weekly retrospectives.
 
 ## Stack

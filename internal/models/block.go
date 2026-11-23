@@ -20,10 +20,11 @@ const (
 	SkipReasonPrioritiesChanged = "priorities_changed"
 	SkipReasonOther             = "other"
 
+	// MaxSkipNoteLength caps the optional skip note (matches the database check).
+	MaxSkipNoteLength = 500
+
 	MinBlockDuration = 45 * time.Minute
 	MaxBlockDuration = 120 * time.Minute
-
-	MaxMoveAttempts = 2
 
 	// KindPlanned is time reserved in advance; KindLogged is time already spent, recorded afterwards.
 	KindPlanned = "planned"
@@ -34,7 +35,6 @@ const (
 )
 
 var (
-	ErrMaxMovesExceeded            = errors.New("block has reached maximum moves (2); drop or shrink instead")
 	ErrInvalidStatus               = errors.New("invalid block status")
 	ErrInvalidSkip                 = errors.New("invalid skip reason")
 	ErrTimeChangeRequiresMove      = errors.New("start_at and end_at cannot be changed here; use the move endpoint")
@@ -167,30 +167,5 @@ func (b *Block) CheckLoggedTiming(now time.Time) error {
 	if b.Kind == KindLogged && b.EndAt.After(now.Add(LoggedFutureTolerance)) {
 		return ErrLoggedInFuture
 	}
-	return nil
-}
-
-// CanMove returns whether this block can still be moved (under 2 moves).
-func (b *Block) CanMove() bool {
-	return b.MoveCount < MaxMoveAttempts
-}
-
-// AttemptMove applies a move to a new time window, checking the move limit.
-func (b *Block) AttemptMove(newStart, newEnd time.Time) error {
-	if !b.CanMove() {
-		return ErrMaxMovesExceeded
-	}
-
-	if !newEnd.After(newStart) {
-		return errors.New("end_at must be strictly after start_at")
-	}
-
-	b.StartAt = newStart
-	b.EndAt = newEnd
-	b.MoveCount++
-	b.Status = StatusPlanned // Remains planned in new slot
-	b.SkipReason = nil
-	b.Warnings = b.CheckDurationWarnings()
-
 	return nil
 }

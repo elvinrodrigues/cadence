@@ -100,6 +100,7 @@ func New(
 	mux.HandleFunc("POST /api/blocks", blockH.Create)
 	mux.HandleFunc("PATCH /api/blocks/{id}/status", blockH.UpdateStatus)
 	mux.HandleFunc("PATCH /api/blocks/{id}/move", blockH.Move)
+	mux.HandleFunc("POST /api/blocks/replan", blockH.Replan)
 	mux.HandleFunc("POST /api/blocks/{id}/start", blockH.Start)
 	mux.HandleFunc("POST /api/blocks/{id}/stop", blockH.Stop)
 	mux.HandleFunc("PUT /api/blocks/{id}/actual", blockH.SetActual)

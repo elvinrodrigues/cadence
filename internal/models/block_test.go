@@ -1,7 +1,6 @@
 package models
 
 import (
-	"errors"
 	"testing"
 	"time"
 )
@@ -42,54 +41,6 @@ func TestDurationWarnings(t *testing.T) {
 	wLong := bLong.CheckDurationWarnings()
 	if len(wLong) == 0 {
 		t.Errorf("expected warning for >120m block, got none")
-	}
-}
-
-func TestMoveLimit(t *testing.T) {
-	now := time.Now().UTC()
-	b := Block{
-		Title:     "Solve 3 DP problems",
-		StartAt:   now,
-		EndAt:     now.Add(60 * time.Minute),
-		Status:    StatusPlanned,
-		MoveCount: 0,
-	}
-
-	// Move 1: Should succeed
-	newStart1 := now.Add(2 * time.Hour)
-	newEnd1 := newStart1.Add(60 * time.Minute)
-	if err := b.AttemptMove(newStart1, newEnd1); err != nil {
-		t.Fatalf("first move should succeed, got %v", err)
-	}
-	if b.MoveCount != 1 {
-		t.Errorf("expected move_count = 1, got %d", b.MoveCount)
-	}
-	if b.Status != StatusPlanned {
-		t.Errorf("expected status to stay planned, got %s", b.Status)
-	}
-
-	// Move 2: Should succeed
-	newStart2 := now.Add(4 * time.Hour)
-	newEnd2 := newStart2.Add(60 * time.Minute)
-	if err := b.AttemptMove(newStart2, newEnd2); err != nil {
-		t.Fatalf("second move should succeed, got %v", err)
-	}
-	if b.MoveCount != 2 {
-		t.Errorf("expected move_count = 2, got %d", b.MoveCount)
-	}
-
-	// Move 3: Should FAIL with ErrMaxMovesExceeded
-	newStart3 := now.Add(6 * time.Hour)
-	newEnd3 := newStart3.Add(60 * time.Minute)
-	err := b.AttemptMove(newStart3, newEnd3)
-	if err == nil {
-		t.Fatalf("third move should fail with ErrMaxMovesExceeded")
-	}
-	if !errors.Is(err, ErrMaxMovesExceeded) {
-		t.Errorf("expected ErrMaxMovesExceeded, got %v", err)
-	}
-	if b.MoveCount != 2 {
-		t.Errorf("move_count should remain 2 after failed move, got %d", b.MoveCount)
 	}
 }
 

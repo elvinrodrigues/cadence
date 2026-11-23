@@ -113,10 +113,10 @@ export function WeekBlock({
       {!isLogged && block.move_count > 0 ? (
         <div
           className={`wblock-meta ${
-            block.move_count >= 2 ? 'is-maxed' : ''
+            block.move_count >= 3 ? 'is-maxed' : ''
           }`}
         >
-          Moved {block.move_count}/2
+          Moved {block.move_count}×
         </div>
       ) : null}
       {!readOnly ? (

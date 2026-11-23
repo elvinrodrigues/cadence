@@ -1428,3 +1428,79 @@ button.nav-item {
 .form-input:disabled {
   cursor: default;
 }
+
+/* ==========================================================
+   Re-plan rest of day
+   ========================================================== */
+.replan-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.replan-banner-text { display: inline-flex; align-items: center; gap: 6px; }
+.replan-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.replan-chip:hover { background: var(--surface-2); color: var(--text); }
+.replan-help { font-size: 12.5px; color: var(--text-2); margin: 0 0 12px; line-height: 1.45; }
+.replan-overflow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.replan-list {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(52vh, 460px);
+  overflow-y: auto;
+}
+.replan-row {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.replan-row-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.replan-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.replan-title { font-size: 13.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replan-times { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+.replan-was { color: var(--text-3); }
+.replan-now { font-weight: 600; color: var(--accent-text); }
+.replan-now.is-warn { color: var(--warning-text); }
+.replan-now.is-muted { color: var(--text-3); font-weight: 500; }
+.replan-choices { display: flex; gap: 4px; flex-wrap: wrap; }
+.replan-choice {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.replan-choice:hover { background: var(--surface-2); }
+.replan-choice.active { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }

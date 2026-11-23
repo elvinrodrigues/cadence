@@ -60,6 +60,8 @@ import { ReminderPromptCard } from '@/components/today/ReminderPromptCard';
 import { RemindersBrokenCard } from '@/components/today/RemindersBrokenCard';
 import { WeekTargetsCard } from '@/components/today/WeekTargetsCard';
 import { CountdownChips } from '@/components/CountdownChips';
+import { ReplanModal } from '@/components/modals/ReplanModal';
+import { isBehind, replanCandidates } from '@/lib/replan';
 import { CheckInModal } from '@/components/modals/CheckInModal';
 import { RoutineModal } from '@/components/modals/RoutineModal';
 import { displayTitle } from '@/lib/privacy';
@@ -781,6 +783,25 @@ function TodayViewReady({
         )
       : null;
 
+
+  const canReplan = !isPartnerView && viewDate === today;
+  const replanLeft = canReplan ? replanCandidates(blocks).length : 0;
+  const behind = canReplan && isBehind(blocks, now);
+  const openReplan = () => {
+    openModal(
+      <ReplanModal
+        blocks={blocks}
+        date={viewDate}
+        bedtime={settings.target_bedtime}
+        onClose={closeModal}
+        onApplied={async () => {
+          await loadDayData();
+          await refreshDebt();
+        }}
+      />
+    );
+  };
+
   return (
     <div id="today-view" className="sub-view today">
       {activeMobileBlock ? (
@@ -846,6 +867,17 @@ function TodayViewReady({
         readOnly={isPartnerView}
       />
 
+      {behind ? (
+        <div className="replan-banner" role="status" id="replan-banner">
+          <span className="replan-banner-text">
+            <Icon name="clock" size={14} /> Behind schedule
+          </span>
+          <button type="button" className="btn-primary btn-sm" id="btn-replan" onClick={openReplan}>
+            Re-plan rest of day
+          </button>
+        </div>
+      ) : null}
+
       <div className="today-chips-row">
         {partner && !isPartnerView && viewDate === today ? (
           <PartnerNowChip
@@ -856,6 +888,11 @@ function TodayViewReady({
           />
         ) : null}
         <CountdownChips today={today} view={view} isPartnerView={isPartnerView} />
+        {!behind && replanLeft > 0 ? (
+          <button type="button" className="replan-chip" id="btn-replan-chip" onClick={openReplan}>
+            Re-plan day
+          </button>
+        ) : null}
       </div>
 
       <div className="today-grid">

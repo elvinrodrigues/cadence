@@ -75,58 +75,6 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
         }
       };
 
-      const promptMoveLimitDrop = (b: Block) => {
-        openModal(
-          <MoveModal
-            block={{ ...b, move_count: Math.max(b.move_count || 0, 2) }}
-            onClose={closeModal}
-            onMove={async (newStart, newEnd, isTomorrow) => {
-              try {
-                await api.moveBlock(b.id, newStart, newEnd);
-                showToast(
-                  isTomorrow ? 'Moved to tomorrow' : 'Block rescheduled',
-                  'success'
-                );
-                await refreshAll();
-              } catch (err) {
-                if (err instanceof ApiError && err.code === 'MAX_MOVES_EXCEEDED') {
-                  promptMoveLimitDrop(b);
-                } else {
-                  const message =
-                    err instanceof Error ? err.message : 'Failed to move block';
-                  showToast(message, 'error');
-                }
-              }
-            }}
-            onDrop={() => {
-              openModal(
-                <SkipReasonModal
-                  block={b}
-                  onClose={closeModal}
-                  onConfirm={async (reason, note) => {
-                    try {
-                      await api.updateStatus(b.id, 'skipped', reason, note);
-                      showToast(
-                        'Block dropped and marked skipped',
-                        'info'
-                      );
-                      await refreshAll();
-                      promptFollowUpIfPast(b);
-                    } catch (err) {
-                      const message =
-                        err instanceof Error
-                          ? err.message
-                          : 'Failed to drop block';
-                      showToast(message, 'error');
-                    }
-                  }}
-                />
-              );
-            }}
-          />
-        );
-      };
-
       try {
         // If marking done/partial/skip on a running block, stop it first
         if (
@@ -236,44 +184,11 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
                     );
                     await refreshAll();
                   } catch (err) {
-                    if (
-                      err instanceof ApiError &&
-                      err.code === 'MAX_MOVES_EXCEEDED'
-                    ) {
-                      promptMoveLimitDrop(block);
-                    } else {
-                      const message =
-                        err instanceof Error
-                          ? err.message
-                          : 'Failed to move block';
-                      showToast(message, 'error');
-                    }
+                    if (err instanceof ApiError && err.status === 401) return;
+                    const message =
+                      err instanceof Error ? err.message : 'Failed to move block';
+                    showToast(message, 'error');
                   }
-                }}
-                onDrop={() => {
-                  openModal(
-                    <SkipReasonModal
-                      block={block}
-                      onClose={closeModal}
-                      onConfirm={async (reason, note) => {
-                        try {
-                          await api.updateStatus(block.id, 'skipped', reason, note);
-                          showToast(
-                            'Block dropped and marked skipped',
-                            'info'
-                          );
-                          await refreshAll();
-                          promptFollowUpIfPast(block);
-                        } catch (err) {
-                          const message =
-                            err instanceof Error
-                              ? err.message
-                              : 'Failed to drop block';
-                          showToast(message, 'error');
-                        }
-                      }}
-                    />
-                  );
                 }}
               />
             );
@@ -287,17 +202,10 @@ export function useBlockActions(options: UseBlockActionsOptions = {}) {
               showToast('Moved to tomorrow', 'success');
               await refreshAll();
             } catch (err) {
-              if (
-                err instanceof ApiError &&
-                err.code === 'MAX_MOVES_EXCEEDED'
-              ) {
-                promptMoveLimitDrop(block);
-              } else {
-                if (err instanceof ApiError && err.status === 401) return;
-                const message =
-                  err instanceof Error ? err.message : 'Failed to move block';
-                showToast(message, 'error');
-              }
+              if (err instanceof ApiError && err.status === 401) return;
+              const message =
+                err instanceof Error ? err.message : 'Failed to move block';
+              showToast(message, 'error');
             }
             break;
           }

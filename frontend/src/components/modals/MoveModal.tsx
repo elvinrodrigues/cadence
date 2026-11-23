@@ -20,46 +20,16 @@ interface MoveModalProps {
   block: Block;
   onClose: () => void;
   onMove: (newStartAt: string, newEndAt: string, isTomorrow?: boolean) => void;
-  onDrop?: () => void;
 }
 
-export function MoveModal({ block, onClose, onMove, onDrop }: MoveModalProps) {
+export function MoveModal({ block, onClose, onMove }: MoveModalProps) {
   const moveCount = block.move_count || 0;
   const startMs = Date.parse(block.start_at);
   const isWithin24h = Date.now() >= startMs - 24 * 3600 * 1000;
-  const isAtLimit = isWithin24h && moveCount >= 2;
 
   const [dateVal, setDateVal] = useState(() => dateInKolkata(block.start_at));
   const [startVal, setStartVal] = useState(() => formatTimeKolkata(block.start_at));
   const [endVal, setEndVal] = useState(() => formatTimeKolkata(block.end_at));
-
-  if (isAtLimit) {
-    return (
-      <>
-        <ModalHeader
-          title="Move limit reached"
-          sub={displayTitle(block)}
-          onClose={onClose}
-        />
-        <div className="error-box">
-          This block starts within 24 hours and has already moved {moveCount}{' '}
-          times. Drop it, or shrink it to fit the time you have left today.
-        </div>
-        <ModalFooter
-          primaryLabel="Drop block"
-          cancelLabel="Keep as planned"
-          variant="btn-danger"
-          type="button"
-          id="btn-drop-block"
-          onCancel={onClose}
-          onClickPrimary={() => {
-            onClose();
-            if (onDrop) onDrop();
-          }}
-        />
-      </>
-    );
-  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,13 +45,11 @@ export function MoveModal({ block, onClose, onMove, onDrop }: MoveModalProps) {
 
   const note = isWithin24h ? (
     <div className="info-box">
-      This will be move {moveCount + 1} of 2 allowed within 24 hours of the
-      start.
+      This counts as a move (move {moveCount + 1} for this block).
     </div>
   ) : (
     <div className="info-box">
-      More than 24 hours out, so this move is free and doesn&apos;t count toward
-      the limit.
+      More than 24 hours out, so this move isn&apos;t counted.
     </div>
   );
 

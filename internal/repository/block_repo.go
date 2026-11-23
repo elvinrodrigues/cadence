@@ -237,8 +237,26 @@ func (r *BlockRepository) UpdateStatus(ctx context.Context, uid, id int64, statu
 	return r.GetByID(ctx, uid, id)
 }
 
+// moveBlockSQL moves one own, planned, non-running block. Moves within 24h of the
+// block's current start increment move_count.
+const moveBlockSQL = `
+	UPDATE blocks
+	SET start_at = $1,
+	    end_at = $2,
+	    move_count = CASE
+	        WHEN $3 >= (start_at - INTERVAL '24 hours') THEN move_count + 1
+	        ELSE move_count
+	    END,
+	    status = $4,
+	    skip_reason = NULL,
+	    skip_note = '',
+	    updated_at = $3
+	WHERE id = $5 AND user_id = $6 AND kind = 'planned' AND NOT (actual_start_at IS NOT NULL AND actual_end_at IS NULL)
+	RETURNING id
+`
+
 // Move atomically moves a block to a new time slot.
-// Moves within 24 hours of start_at (or past start) count towards the move limit (max 2).
+// Moves within 24 hours of start_at (or past start) increment move_count; there is no maximum.
 // Earlier rescheduling (more than 24h prior) is free and does not increment move_count.
 func (r *BlockRepository) Move(ctx context.Context, uid, id int64, newStart, newEnd time.Time) (*models.Block, error) {
 	if !newEnd.After(newStart) {
@@ -246,38 +264,20 @@ func (r *BlockRepository) Move(ctx context.Context, uid, id int64, newStart, new
 	}
 
 	now := time.Now().UTC()
-	query := `
-		UPDATE blocks
-		SET start_at = $1,
-		    end_at = $2,
-		    move_count = CASE
-		        WHEN $3 >= (start_at - INTERVAL '24 hours') THEN move_count + 1
-		        ELSE move_count
-		    END,
-		    status = $4,
-		    skip_reason = NULL,
-		    skip_note = '',
-		    updated_at = $3
-		WHERE id = $5 AND user_id = $7 AND kind = 'planned' AND NOT (actual_start_at IS NOT NULL AND actual_end_at IS NULL) AND (
-		    $3 < (start_at - INTERVAL '24 hours') OR move_count < $6
-		)
-		RETURNING id
-	`
 	var updatedID int64
 	err := r.pool.QueryRow(
-		ctx, query,
-		newStart.UTC(), newEnd.UTC(), now, models.StatusPlanned, id, models.MaxMoveAttempts, uid,
+		ctx, moveBlockSQL,
+		newStart.UTC(), newEnd.UTC(), now, models.StatusPlanned, id, uid,
 	).Scan(&updatedID)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Check if block exists to distinguish between not found and move limit exceeded
-			var currentMoves int
 			var kind string
 			var running bool
 			checkErr := r.pool.QueryRow(ctx,
-				"SELECT move_count, kind, (actual_start_at IS NOT NULL AND actual_end_at IS NULL) FROM blocks WHERE id = $1 AND user_id = $2", id, uid,
-			).Scan(&currentMoves, &kind, &running)
+				"SELECT kind, (actual_start_at IS NOT NULL AND actual_end_at IS NULL) FROM blocks WHERE id = $1 AND user_id = $2", id, uid,
+			).Scan(&kind, &running)
 			if checkErr != nil {
 				if errors.Is(checkErr, pgx.ErrNoRows) {
 					return nil, ErrNotFound
@@ -290,7 +290,7 @@ func (r *BlockRepository) Move(ctx context.Context, uid, id int64, newStart, new
 			if running {
 				return nil, models.ErrBlockRunning
 			}
-			return nil, models.ErrMaxMovesExceeded
+			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("failed to move block: %w", err)
 	}

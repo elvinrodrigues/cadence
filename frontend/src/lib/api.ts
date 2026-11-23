@@ -33,6 +33,7 @@ import {
   SetActualPayload,
   WeekSummary,
 } from './types';
+import type { ReplanRequest } from './replan';
 
 export class ApiError extends Error {
   code?: string;
@@ -193,6 +194,11 @@ export const api = {
     apiRequest<Block>(`/api/blocks/${id}/move`, {
       method: 'PATCH',
       body: JSON.stringify({ start_at: startAt, end_at: endAt }),
+    }),
+  replanDay: (req: ReplanRequest) =>
+    apiRequest<{ moved: number; dropped: number }>('/api/blocks/replan', {
+      method: 'POST',
+      body: JSON.stringify(req),
     }),
   updateBlock: (id: number, block: UpdateBlockPayload) =>
     apiRequest<Block>(`/api/blocks/${id}`, {
