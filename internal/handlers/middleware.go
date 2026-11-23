@@ -38,6 +38,21 @@ var partnerReadable = map[string]bool{
 	"/api/deadlines":       true,
 }
 
+// isPartnerWritable is the one deliberate exception to read-only partner view: reacting to a
+// partner's block (PUT/DELETE /api/blocks/{id}/reaction). The handler only ever writes the
+// viewer's own reaction row and checks the block belongs to the partner.
+func isPartnerWritable(method, path string) bool {
+	if method != http.MethodPut && method != http.MethodDelete {
+		return false
+	}
+	rest, ok := strings.CutPrefix(path, "/api/blocks/")
+	if !ok {
+		return false
+	}
+	id, ok := strings.CutSuffix(rest, "/reaction")
+	return ok && id != "" && !strings.Contains(id, "/")
+}
+
 func isPartnerReadable(method, path string) bool {
 	if method != http.MethodGet {
 		return false
@@ -84,7 +99,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 
 		ctx := auth.WithUserID(r.Context(), userID)
 		if r.URL.Query().Get("as") == "partner" {
-			if !isPartnerReadable(r.Method, path) {
+			if !isPartnerReadable(r.Method, path) && !isPartnerWritable(r.Method, path) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "your partner's data is read-only", "code": "PARTNER_READ_ONLY"})
 				return
 			}

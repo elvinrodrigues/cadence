@@ -12,6 +12,7 @@ import { isRunning, elapsedMs, formatClock, actualSummary, canStartBlock } from 
 import { canDeleteBlock } from '@/lib/blocks';
 import { SKIP_REASON_LABELS } from '@/components/modals/SkipReasonModal';
 import { Icon } from '@/components/Icon';
+import { ReactionBadges, ReactionPicker } from '@/components/BlockReactions';
 
 interface BlockCardProps {
   block: Block;
@@ -36,6 +37,8 @@ export function BlockCard({
   onAction,
   readOnly = false,
 }: BlockCardProps) {
+  const [reactions, setReactions] = useState(block.reactions);
+  useEffect(() => setReactions(block.reactions), [block.reactions]);
   const st = blockState(block, now);
   const mins = blockMinutes(block);
   const color = block.category_color || '#3a63d8';
@@ -201,6 +204,7 @@ export function BlockCard({
         <span>{formatTimeRange(block.start_at, block.end_at)}</span>
         <span>{formatSpan(mins)}</span>
         {movedBadge}
+        <ReactionBadges reactions={reactions} />
       </div>
       {summaryLine ? (
         <div
@@ -226,6 +230,12 @@ export function BlockCard({
           {w}
         </div>
       ))}
+      {readOnly && isOpen ? (
+        <ReactionPicker
+          block={{ ...block, reactions }}
+          onChange={(b) => setReactions(b.reactions)}
+        />
+      ) : null}
       {!readOnly ? (
         <div className="bcard-actions">
           {isLogged ? (

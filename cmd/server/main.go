@@ -91,6 +91,7 @@ func main() {
 	taskHandler := handlers.NewTaskHandler(taskRepo)
 	pushHandler := handlers.NewPushHandler(pushRepo, scheduler, vapidKeys.Public)
 	targetHandler := handlers.NewTargetHandler(targetRepo, categoryRepo, deadlineRepo)
+	reactionHandler := handlers.NewReactionHandler(repository.NewReactionRepository(pool), blockRepo, userRepo, scheduler)
 
 	// Web directory
 	webDir := os.Getenv("WEB_DIR")
@@ -106,7 +107,7 @@ func main() {
 	appHandler := router.New(
 		cfg, authHandler, categoryHandler, blockHandler,
 		templateHandler, settingsHandler, habitHandler,
-		sleepHandler, reviewHandler, taskHandler, pushHandler, targetHandler, sessionRepo, userRepo, webDir,
+		sleepHandler, reviewHandler, taskHandler, pushHandler, targetHandler, reactionHandler, sessionRepo, userRepo, webDir,
 	)
 
 	server := &http.Server{

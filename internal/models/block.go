@@ -83,12 +83,14 @@ type Block struct {
 	SkipReason      *string    `json:"skip_reason"`
 	SkipNote        string     `json:"skip_note"`
 	MoveCount       int        `json:"move_count"`
-	Note            string     `json:"note"`
-	TemplateID      *int64     `json:"template_id"`
-	TemplateDate    *string    `json:"template_date,omitempty"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
-	Warnings        []string   `json:"warnings,omitempty"`
+	// Reactions from the partner (only on done/partial blocks); never nil in API responses.
+	Reactions    []Reaction `json:"reactions"`
+	Note         string     `json:"note"`
+	TemplateID   *int64     `json:"template_id"`
+	TemplateDate *string    `json:"template_date,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	Warnings     []string   `json:"warnings,omitempty"`
 }
 
 // Duration returns the total duration of the block.

@@ -1518,3 +1518,23 @@ button.nav-item {
 }
 .capture-due { display: flex; gap: 6px; flex-wrap: wrap; }
 .capture-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* ==========================================================
+   Partner reactions
+   ========================================================== */
+.reaction-badges { display: inline-flex; gap: 2px; font-size: 12px; line-height: 1; }
+.reaction-picker { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.reaction-btn {
+  min-width: 36px;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 16px;
+  line-height: 1;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  cursor: pointer;
+}
+.reaction-btn:hover { background: var(--surface-2); }
+.reaction-btn.active { border-color: var(--accent); background: var(--accent-bg); }
+.reaction-btn:disabled { opacity: 0.6; cursor: default; }

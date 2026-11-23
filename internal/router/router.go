@@ -21,6 +21,7 @@ func New(
 	taskH *handlers.TaskHandler,
 	pushH *handlers.PushHandler,
 	targetH *handlers.TargetHandler,
+	reactionH *handlers.ReactionHandler,
 	sessionRepo *repository.SessionRepository,
 	userRepo *repository.UserRepository,
 	webDir string,
@@ -101,6 +102,8 @@ func New(
 	mux.HandleFunc("PATCH /api/blocks/{id}/status", blockH.UpdateStatus)
 	mux.HandleFunc("PATCH /api/blocks/{id}/move", blockH.Move)
 	mux.HandleFunc("POST /api/blocks/replan", blockH.Replan)
+	mux.HandleFunc("PUT /api/blocks/{id}/reaction", reactionH.Set)
+	mux.HandleFunc("DELETE /api/blocks/{id}/reaction", reactionH.Delete)
 	mux.HandleFunc("POST /api/blocks/{id}/start", blockH.Start)
 	mux.HandleFunc("POST /api/blocks/{id}/stop", blockH.Stop)
 	mux.HandleFunc("PUT /api/blocks/{id}/actual", blockH.SetActual)

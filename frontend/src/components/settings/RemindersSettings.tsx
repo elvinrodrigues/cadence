@@ -12,6 +12,7 @@ import {
   currentEndpointId,
 } from '@/lib/push';
 import { useToast } from '@/components/providers/ToastProvider';
+import { useView } from '@/components/providers/ViewProvider';
 import {
   TIMEZONE,
   dateInKolkata,
@@ -76,6 +77,10 @@ export function RemindersSettings({
   const [closeDay, setCloseDay] = useState(
     () => (isLoaded ? settings.notify_close_day !== 'false' : true)
   );
+  const [reactionsOn, setReactionsOn] = useState(
+    () => (isLoaded ? settings.notify_reactions !== 'false' : true)
+  );
+  const { partner, partnerLabel } = useView();
   const [quietHoursEnabled, setQuietHoursEnabled] = useState(() => {
     if (!isLoaded) return false;
     return Boolean(settings.quiet_start && settings.quiet_end);
@@ -267,6 +272,11 @@ export function RemindersSettings({
     const currentCloseDay = settings.notify_close_day !== 'false';
     if (closeDay !== currentCloseDay) {
       changed.notify_close_day = closeDay ? 'true' : 'false';
+    }
+
+    const currentReactions = settings.notify_reactions !== 'false';
+    if (reactionsOn !== currentReactions) {
+      changed.notify_reactions = reactionsOn ? 'true' : 'false';
     }
 
     const currentQStart = settings.quiet_start || '';
@@ -646,6 +656,34 @@ export function RemindersSettings({
             A nudge at your close-day time to wrap up.
           </div>
         </div>
+
+        {partner ? (
+          <div className="form-group">
+            <label
+              htmlFor="toggle-reactions"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                id="toggle-reactions"
+                checked={reactionsOn}
+                disabled={!isLoaded}
+                onChange={(e) => setReactionsOn(e.target.checked)}
+              />
+              <span className="form-label" style={{ marginBottom: 0 }}>
+                Reactions from {partnerLabel}
+              </span>
+            </label>
+            <div className="form-hint">
+              When {partnerLabel} reacts to a block you finished. Respects quiet hours.
+            </div>
+          </div>
+        ) : null}
 
         <div className="form-group">
           <label

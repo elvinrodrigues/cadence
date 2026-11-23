@@ -62,6 +62,14 @@ export interface UpdateTaskPayload {
   estimate_min?: number | null;
 }
 
+export type ReactionKey = 'clap' | 'fire' | 'muscle' | 'heart';
+
+export interface Reaction {
+  user_id: number;
+  emoji: ReactionKey;
+  created_at: string;
+}
+
 export interface Block {
   id: number;
   title: string;
@@ -81,6 +89,8 @@ export interface Block {
   skip_reason: string | null;
   skip_note?: string;
   move_count: number;
+  /** Partner reactions (done/partial blocks only). */
+  reactions?: Reaction[] | null;
   note: string;
   template_id?: number | null;
   template_date?: string | null;

@@ -32,6 +32,7 @@ import {
   DeadlinePayload,
   SetActualPayload,
   WeekSummary,
+  ReactionKey,
 } from './types';
 import type { ReplanRequest } from './replan';
 
@@ -195,6 +196,14 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ start_at: startAt, end_at: endAt }),
     }),
+  // Reactions: always on the partner's block (the one write allowed in partner view).
+  setReaction: (blockId: number, emoji: ReactionKey) =>
+    apiRequest<Block>(`/api/blocks/${blockId}/reaction?as=partner`, {
+      method: 'PUT',
+      body: JSON.stringify({ emoji }),
+    }),
+  removeReaction: (blockId: number) =>
+    apiRequest<Block>(`/api/blocks/${blockId}/reaction?as=partner`, { method: 'DELETE' }),
   replanDay: (req: ReplanRequest) =>
     apiRequest<{ moved: number; dropped: number }>('/api/blocks/replan', {
       method: 'POST',

@@ -29,3 +29,11 @@ func IsPartnerView(ctx context.Context) bool {
 	id, _ := ctx.Value(viewerKey{}).(int64)
 	return id != 0
 }
+
+// ViewerID returns the signed-in user: the viewer in partner view, otherwise UserID.
+func ViewerID(ctx context.Context) int64 {
+	if id, _ := ctx.Value(viewerKey{}).(int64); id != 0 {
+		return id
+	}
+	return UserID(ctx)
+}

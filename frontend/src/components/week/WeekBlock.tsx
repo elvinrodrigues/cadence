@@ -7,6 +7,7 @@ import { formatTimeKolkata } from '@/lib/timezone';
 import { actualSummary } from '@/lib/actual';
 import { canDeleteBlock } from '@/lib/blocks';
 import { Icon } from '@/components/Icon';
+import { ReactionBadges } from '@/components/BlockReactions';
 
 interface WeekBlockProps {
   block: Block;
@@ -108,6 +109,11 @@ export function WeekBlock({
               ? block.category_name || 'Private'
               : block.task_title || 'Task'}
           </span>
+        </div>
+      ) : null}
+      {block.reactions && block.reactions.length > 0 ? (
+        <div className="wblock-meta">
+          <ReactionBadges reactions={block.reactions} />
         </div>
       ) : null}
       {!isLogged && block.move_count > 0 ? (

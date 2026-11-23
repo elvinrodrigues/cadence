@@ -42,7 +42,9 @@ func (r *BlockRepository) GetDebtBlocks(ctx context.Context, uid int64, asOf tim
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason, b.skip_note,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
+		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at,
+		       COALESCE((SELECT json_agg(json_build_object('user_id', r.user_id, 'emoji', r.emoji, 'created_at', r.created_at) ORDER BY r.created_at)
+		                 FROM block_reactions r WHERE r.block_id = b.id), '[]'::json)
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		LEFT JOIN tasks tk ON b.task_id = tk.id
@@ -64,7 +66,9 @@ func (r *BlockRepository) ListByRange(ctx context.Context, uid int64, startUTC, 
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason, b.skip_note,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
+		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at,
+		       COALESCE((SELECT json_agg(json_build_object('user_id', r.user_id, 'emoji', r.emoji, 'created_at', r.created_at) ORDER BY r.created_at)
+		                 FROM block_reactions r WHERE r.block_id = b.id), '[]'::json)
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		LEFT JOIN tasks tk ON b.task_id = tk.id
@@ -86,7 +90,9 @@ func (r *BlockRepository) GetByID(ctx context.Context, uid, id int64) (*models.B
 		SELECT b.id, b.title, b.category_id, c.name, c.color,
 		       b.start_at, b.end_at, b.status, b.skip_reason, b.skip_note,
 		       b.move_count, b.note, b.template_id, b.template_date::text, b.created_at, b.updated_at,
-		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at
+		       b.kind, c.type, c.private, b.task_id, tk.title, b.actual_start_at, b.actual_end_at,
+		       COALESCE((SELECT json_agg(json_build_object('user_id', r.user_id, 'emoji', r.emoji, 'created_at', r.created_at) ORDER BY r.created_at)
+		                 FROM block_reactions r WHERE r.block_id = b.id), '[]'::json)
 		FROM blocks b
 		LEFT JOIN categories c ON b.category_id = c.id
 		LEFT JOIN tasks tk ON b.task_id = tk.id
@@ -97,7 +103,7 @@ func (r *BlockRepository) GetByID(ctx context.Context, uid, id int64) (*models.B
 		&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 		&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason, &b.SkipNote,
 		&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
-		&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle, &b.ActualStartAt, &b.ActualEndAt,
+		&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle, &b.ActualStartAt, &b.ActualEndAt, &b.Reactions,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -498,7 +504,7 @@ func scanBlocks(rows pgx.Rows) ([]models.Block, error) {
 			&b.ID, &b.Title, &b.CategoryID, &b.CategoryName, &b.CategoryColor,
 			&b.StartAt, &b.EndAt, &b.Status, &b.SkipReason, &b.SkipNote,
 			&b.MoveCount, &b.Note, &b.TemplateID, &b.TemplateDate, &b.CreatedAt, &b.UpdatedAt,
-			&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle, &b.ActualStartAt, &b.ActualEndAt,
+			&b.Kind, &b.CategoryType, &b.CategoryPrivate, &b.TaskID, &b.TaskTitle, &b.ActualStartAt, &b.ActualEndAt, &b.Reactions,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan block row: %w", err)

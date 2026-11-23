@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,6 +75,11 @@ func TestPartnerView(t *testing.T) {
 	mux.HandleFunc("PATCH /api/tasks/{id}/status", taskH.SetStatus)
 	mux.HandleFunc("GET /api/settings", handlers.NewSettingsHandler(settings).GetAll)
 	mux.HandleFunc("GET /api/templates", handlers.NewTemplateHandler(repository.NewTemplateRepository(pool)).List)
+	notifier := &recordingNotifier{}
+	reactionH := handlers.NewReactionHandler(repository.NewReactionRepository(pool), blocks, users, notifier)
+	mux.HandleFunc("PUT /api/blocks/{id}/reaction", reactionH.Set)
+	mux.HandleFunc("DELETE /api/blocks/{id}/reaction", reactionH.Delete)
+	mux.HandleFunc("PUT /api/blocks/{id}", blockH.Update)
 	app := handlers.NewMiddleware(sessions, users).RequireAuth(mux)
 
 	cookieFor := func(uid int64) *http.Cookie {
@@ -151,8 +157,75 @@ func TestPartnerView(t *testing.T) {
 		t.Errorf("partner's task changed: %+v", got)
 	}
 
+	// Reactions: the one write allowed in partner view, and only on finished blocks.
+	reactPath := fmt.Sprintf("/api/blocks/%d/reaction?as=partner", pBlock.ID)
+	if rr := do(owner, "PUT", reactPath, `{"emoji":"fire"}`); rr.Code != http.StatusConflict {
+		t.Errorf("reaction on a planned block: expected 409, got %d %s", rr.Code, rr.Body.String())
+	}
+	if _, err := blocks.UpdateStatus(ctx, partner.ID, pBlock.ID, models.StatusDone, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	rr = do(owner, "PUT", reactPath, `{"emoji":"fire"}`)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"emoji":"fire"`) {
+		t.Errorf("reaction: %d %s", rr.Code, rr.Body.String())
+	}
+	notifier.wait(t, 1)
+	if notifier.owner != partner.ID || notifier.emoji != "fire" {
+		t.Errorf("notified %d with %q, want partner %d with fire", notifier.owner, notifier.emoji, partner.ID)
+	}
+	for _, c := range []struct{ method, path, body string }{
+		// Only the reaction path is writable; other block writes stay refused.
+		{"PUT", fmt.Sprintf("/api/blocks/%d?as=partner", pBlock.ID), `{"title":"hacked"}`},
+		{"PUT", fmt.Sprintf("/api/blocks/%d/reaction/x?as=partner", pBlock.ID), `{"emoji":"fire"}`},
+		{"POST", reactPath, `{"emoji":"fire"}`},
+	} {
+		if rr := do(owner, c.method, c.path, c.body); rr.Code != http.StatusForbidden {
+			t.Errorf("%s %s: expected 403, got %d", c.method, c.path, rr.Code)
+		}
+	}
+	// Reacting to your own block (no ?as=partner) is refused.
+	if rr := do(owner, "PUT", fmt.Sprintf("/api/blocks/%d/reaction", oBlock.ID), `{"emoji":"fire"}`); rr.Code != http.StatusForbidden {
+		t.Errorf("own-block reaction: expected 403, got %d", rr.Code)
+	}
+	if got, _ := blocks.GetByID(ctx, partner.ID, pBlock.ID); got.Title != "Partner block" {
+		t.Errorf("partner block title changed: %q", got.Title)
+	}
+	if rr := do(owner, "DELETE", reactPath, ""); rr.Code != 200 || strings.Contains(rr.Body.String(), `"emoji"`) {
+		t.Errorf("remove reaction: %d %s", rr.Code, rr.Body.String())
+	}
+
 	// Someone without a partner gets a clear refusal.
 	if rr := do(lonerCookie, "GET", "/api/blocks?as=partner", ""); rr.Code != http.StatusForbidden || !strings.Contains(rr.Body.String(), "NO_PARTNER") {
 		t.Errorf("no partner: expected 403 NO_PARTNER, got %d %s", rr.Code, rr.Body.String())
 	}
+}
+
+type recordingNotifier struct {
+	mu    sync.Mutex
+	calls int
+	owner int64
+	emoji string
+}
+
+func (n *recordingNotifier) NotifyReaction(_ context.Context, ownerID int64, _ string, emoji string, _ *models.Block) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.calls++
+	n.owner, n.emoji = ownerID, emoji
+}
+
+// wait blocks until the background notification has run (it is sent in a goroutine).
+func (n *recordingNotifier) wait(t *testing.T, calls int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		n.mu.Lock()
+		c := n.calls
+		n.mu.Unlock()
+		if c >= calls {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("expected %d notifications", calls)
 }
