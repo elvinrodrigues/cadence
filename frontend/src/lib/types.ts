@@ -427,4 +427,39 @@ export interface WeekSummary {
   avg_rating: number | null;
   sleep: SleepStats;
   tasks: TaskStats;
+  day_stats?: DayStats[];
+  moves?: number;
+  habits?: HabitWeek[];
+  ai_review?: AIReview | null;
+}
+
+export interface DayStats {
+  date: string;
+  planned_min: number;
+  done_min: number;
+  logged_min: number;
+  skipped_min: number;
+  focus_min: number;
+  done: number;
+  partial: number;
+  skipped: number;
+  unresolved: number;
+  completion_pct: number | null;
+  moves: number;
+  sleep_hours: number | null;
+  wake_at: string | null;
+  untracked_min: number | null;
+  rating: number | null;
+}
+
+export interface HabitWeek {
+  id: number;
+  name: string;
+  done_days: string[];
+}
+
+export interface AIReview {
+  week_start: string;
+  content: string;
+  updated_at: string;
 }

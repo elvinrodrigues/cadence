@@ -178,18 +178,16 @@ function AppShellInner({
               </span>
               <span className="nav-label">Upcoming</span>
             </Link>
-            <button
-              type="button"
-              className="nav-item"
+            <Link
+              href="/review"
+              className={`nav-item ${pathname === '/review' ? 'active' : ''}`}
               data-page="review"
-              onClick={() => showToast('Review is coming soon', 'info')}
             >
               <span className="nav-icon">
                 <Icon name="chart" />
               </span>
               <span className="nav-label">Review</span>
-              <span className="nav-soon">Soon</span>
-            </button>
+            </Link>
           </nav>
 
           {partner ? (

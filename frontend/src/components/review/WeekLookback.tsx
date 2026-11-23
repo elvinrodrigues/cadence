@@ -11,6 +11,8 @@ interface WeekLookbackProps {
   weekDate: string;
   onClose?: () => void;
   view?: ViewAs;
+  /** Already loaded by the page (the Review page): skips fetching it again. */
+  preloaded?: WeekSummary | null;
 }
 
 const TYPE_COLORS: Record<string, string> = {
@@ -31,7 +33,7 @@ const TYPE_LABELS: Record<string, string> = {
   rest: 'Rest',
 };
 
-export function WeekLookback({ weekDate, onClose, view = 'me' }: WeekLookbackProps) {
+export function WeekLookback({ weekDate, onClose, view = 'me', preloaded }: WeekLookbackProps) {
   const [summary, setSummary] = useState<WeekSummary | null>(null);
   const [settings, setSettings] = useState<Settings>({});
   const [loading, setLoading] = useState(true);
@@ -43,7 +45,7 @@ export function WeekLookback({ weekDate, onClose, view = 'me' }: WeekLookbackPro
     setError(null);
 
     Promise.all([
-      api.getWeekSummary(weekDate, view),
+      preloaded ? Promise.resolve(preloaded) : api.getWeekSummary(weekDate, view),
       api.getSettings(view).catch(() => ({})),
     ])
       .then(([sum, setts]) => {
@@ -64,7 +66,7 @@ export function WeekLookback({ weekDate, onClose, view = 'me' }: WeekLookbackPro
     return () => {
       active = false;
     };
-  }, [weekDate, view]);
+  }, [weekDate, view, preloaded]);
 
   if (loading) {
     return (

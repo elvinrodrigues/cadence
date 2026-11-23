@@ -24,6 +24,10 @@ const adminUsage = `Account commands (run inside the app container):
   cadence passwd  -username NAME
   cadence link    -a USERNAME -b USERNAME
 
+Weekly review (used by the /weekly-review command in Claude Code):
+  cadence export      -username NAME [-week YYYY-MM-DD]   print the week as JSON (read-only)
+  cadence review-save -username NAME [-week YYYY-MM-DD]   save a review read from stdin
+
 Passwords are typed at a hidden prompt; they are never passed as arguments.`
 
 // runAdmin handles account subcommands. It returns false when args is not one.
@@ -32,7 +36,7 @@ func runAdmin(args []string) bool {
 		return false
 	}
 	switch args[0] {
-	case "adduser", "passwd", "link":
+	case "adduser", "passwd", "link", "export", "review-save":
 	case "help", "-h", "--help":
 		fmt.Println(adminUsage)
 		os.Exit(0)
@@ -55,6 +59,12 @@ func runAdmin(args []string) bool {
 		fail("migration error: %v", err)
 	}
 	users := repository.NewUserRepository(pool)
+	deps := adminDeps{
+		users:   users,
+		reviews: repository.NewReviewRepository(pool),
+		targets: repository.NewTargetRepository(pool),
+		blocks:  repository.NewBlockRepository(pool),
+	}
 
 	switch args[0] {
 	case "adduser":
@@ -63,6 +73,10 @@ func runAdmin(args []string) bool {
 		passwd(ctx, users, args[1:])
 	case "link":
 		link(ctx, users, args[1:])
+	case "export":
+		exportWeek(ctx, deps, args[1:])
+	case "review-save":
+		saveReview(ctx, deps, args[1:])
 	}
 	return true
 }

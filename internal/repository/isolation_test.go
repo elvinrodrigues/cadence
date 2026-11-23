@@ -120,8 +120,20 @@ func TestCrossUserIsolation(t *testing.T) {
 	if subs, _ := push.Subscriptions(ctx, a); len(subs) != 0 {
 		t.Errorf("A's devices include B's")
 	}
-	if ws, err := reviews.WeekSummary(ctx, a, mondayOf(t, today), now); err != nil || ws.Blocks.Planned != 0 || ws.Tasks.Created != 0 {
+	if err := reviews.SaveAIReview(ctx, b, mondayOf(t, today), "B's private review"); err != nil {
+		t.Fatal(err)
+	}
+	if ws, err := reviews.WeekSummary(ctx, a, mondayOf(t, today), now); err != nil || ws.Blocks.Planned != 0 || ws.Tasks.Created != 0 || ws.AIReview != nil || ws.Moves != 0 {
 		t.Errorf("A's week summary counts B's data: %+v %v", ws, err)
+	} else {
+		for _, d := range ws.DayStats {
+			if d.PlannedMin != 0 || d.LoggedMin != 0 || d.SleepHours != nil {
+				t.Errorf("A's day stats include B's data: %+v", d)
+			}
+		}
+		if len(ws.Habits) != 0 {
+			t.Errorf("A's week habits include B's: %+v", ws.Habits)
+		}
 	}
 	if v, _ := settings.Get(ctx, a, "target_wake"); v == "09:45" {
 		t.Errorf("A sees B's setting")

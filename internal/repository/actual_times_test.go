@@ -179,4 +179,36 @@ func TestWeekSummary(t *testing.T) {
 	if ws.DaysClosed != 2 || ws.AvgRating == nil || *ws.AvgRating != 3.5 {
 		t.Errorf("days closed = %d avg = %v", ws.DaysClosed, ws.AvgRating)
 	}
+
+	// Per-day stats line up with the week totals.
+	if len(ws.DayStats) != 7 || ws.DayStats[0].Date != monday {
+		t.Fatalf("day stats: %+v", ws.DayStats)
+	}
+	if d := ws.DayStats[0]; d.DoneMin != 120 || d.CompletionPct == nil || *d.CompletionPct != 100 || d.Rating == nil || *d.Rating != 4 {
+		t.Errorf("monday stats = %+v", d)
+	}
+	if d := ws.DayStats[2]; d.LoggedMin != 120 || d.Skipped != 1 || d.CompletionPct == nil || *d.CompletionPct != 0 {
+		t.Errorf("wednesday stats = %+v", d)
+	}
+	if ws.AIReview != nil {
+		t.Errorf("no review saved yet, got %+v", ws.AIReview)
+	}
+
+	// Saved AI review comes back with the week; bad weeks and empty text are refused.
+	if err := reviews.SaveAIReview(ctx, 1, "2026-11-17", "x"); err == nil {
+		t.Errorf("review saved for a non-Monday")
+	}
+	if err := reviews.SaveAIReview(ctx, 1, monday, "   "); err == nil {
+		t.Errorf("empty review saved")
+	}
+	if err := reviews.SaveAIReview(ctx, 1, monday, "## Summary\nGood week."); err != nil {
+		t.Fatalf("save review: %v", err)
+	}
+	if err := reviews.SaveAIReview(ctx, 1, monday, "## Summary\nBetter week."); err != nil {
+		t.Fatalf("replace review: %v", err)
+	}
+	ws, _ = reviews.WeekSummary(ctx, 1, monday, now)
+	if ws.AIReview == nil || ws.AIReview.Content != "## Summary\nBetter week." {
+		t.Errorf("ai review = %+v", ws.AIReview)
+	}
 }

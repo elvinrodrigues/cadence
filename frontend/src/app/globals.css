@@ -1544,3 +1544,77 @@ button.nav-item {
    ========================================================== */
 .offline-chip { gap: 5px; color: var(--text-2); }
 .offline-chip.is-offline { background: var(--warning-bg); color: var(--warning-text); border-color: var(--warning-border); }
+
+/* ==========================================================
+   Review page
+   ========================================================== */
+.review-view { display: flex; flex-direction: column; gap: 14px; max-width: 980px; margin: 0 auto; }
+.review-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.review-sub { font-size: 13px; color: var(--text-2); margin-top: 2px; }
+.review-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.review-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  min-width: 0;
+}
+.review-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.review-card-title { font-size: 14px; font-weight: 600; margin: 0 0 10px; }
+.review-card-head .review-card-title { margin: 0; }
+.review-empty { font-size: 13px; color: var(--text-3); margin: 0; }
+.review-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+
+/* Day-by-day column charts */
+.review-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.review-chart { margin: 0; min-width: 0; }
+.review-chart-title { font-size: 12.5px; font-weight: 600; color: var(--text); margin-bottom: 8px; display: flex; flex-direction: column; gap: 1px; }
+.review-chart-hint { font-size: 11px; font-weight: 400; color: var(--text-3); }
+.day-cols { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; align-items: end; }
+.day-col { display: flex; flex-direction: column; align-items: center; gap: 3px; border-radius: var(--radius-sm); padding: 2px 0; outline: none; }
+.day-col:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.day-col-plot { position: relative; width: 100%; max-width: 26px; height: 96px; display: flex; align-items: flex-end; justify-content: center; }
+.day-col-track, .day-col-bar { position: absolute; bottom: 0; left: 0; right: 0; border-radius: 4px 4px 0 0; }
+.day-col-track { background: var(--surface-3); }
+.day-col-bar { min-height: 2px; }
+.day-col:hover .day-col-bar { filter: brightness(1.12); }
+.day-col-value { font-size: 10.5px; color: var(--text-2); font-variant-numeric: tabular-nums; min-height: 13px; white-space: nowrap; }
+.day-col-day { font-size: 11px; color: var(--text-3); }
+.day-col.is-today .day-col-day { color: var(--accent-text); font-weight: 600; }
+.day-col-sub { font-size: 10.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+.review-table-wrap { overflow-x: auto; }
+.review-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.review-table th, .review-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.review-table thead th { color: var(--text-2); font-weight: 500; }
+
+/* Horizontal bars (skip reasons) */
+.hbar-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hbar-row { display: grid; grid-template-columns: minmax(0, 9.5em) 1fr 2em; align-items: center; gap: 8px; font-size: 12.5px; }
+.hbar-label { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-track { height: 8px; background: var(--surface-3); border-radius: 4px; overflow: hidden; }
+.hbar-fill { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+.hbar-value { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Habit grid */
+.habit-grid { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.habit-grid th, .habit-grid td { padding: 4px 3px; text-align: center; }
+.habit-grid tbody th { text-align: left; font-weight: 500; color: var(--text); max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.habit-grid thead th { color: var(--text-3); font-weight: 500; font-size: 11px; }
+.habit-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--border-strong); }
+.habit-dot.is-done { background: var(--success); border-color: var(--success); }
+.habit-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* AI review */
+.ai-review { border-color: var(--accent); }
+.ai-review-body { font-size: 13.5px; line-height: 1.55; color: var(--text); }
+.ai-review-body h3 { font-size: 13px; font-weight: 600; margin: 12px 0 4px; color: var(--text); }
+.ai-review-body h3:first-child { margin-top: 0; }
+.ai-review-body p { margin: 0 0 6px; }
+.ai-review-body ol, .ai-review-body ul { margin: 0 0 6px; padding-left: 1.3em; display: flex; flex-direction: column; gap: 3px; }
+
+@media (max-width: 760px) {
+  .review-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-charts { grid-template-columns: 1fr; gap: 16px; }
+  .review-grid-2 { grid-template-columns: 1fr; }
+}

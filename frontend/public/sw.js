@@ -3,11 +3,11 @@
 // API reads are network first: the live answer is always used when the server can be reached;
 // the last answer is kept only so the planner can still be read offline.
 
-const VERSION = 'cadence-v5';
+const VERSION = 'cadence-v6';
 // Saved API answers live in their own cache (cleared on sign-in/out by the page).
 const API_CACHE = 'cadence-api';
 const API_TIMEOUT_MS = 6000;
-const SHELL = ['/', '/now', '/tasks', '/week', '/upcoming', '/capture', '/login', '/manifest.json', '/icon-192.png'];
+const SHELL = ['/', '/now', '/tasks', '/week', '/upcoming', '/review', '/capture', '/login', '/manifest.json', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

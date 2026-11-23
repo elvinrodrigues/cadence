@@ -2,10 +2,16 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 
 	"cadence/internal/models"
+	"cadence/internal/review"
 	"cadence/internal/timezone"
 )
 
@@ -181,5 +187,153 @@ func (r *ReviewRepository) WeekSummary(ctx context.Context, uid int64, monday st
 	if err != nil {
 		return nil, fmt.Errorf("week tasks: %w", err)
 	}
+
+	if err := r.addDayStats(ctx, uid, ws, start, end, monday, sunday, now); err != nil {
+		return nil, err
+	}
+	if ws.Habits, err = r.weekHabits(ctx, uid, monday, sunday); err != nil {
+		return nil, err
+	}
+	if ws.AIReview, err = r.GetAIReview(ctx, uid, monday); err != nil {
+		return nil, err
+	}
 	return ws, nil
+}
+
+// addDayStats fills the per-day numbers and the week's move count.
+func (r *ReviewRepository) addDayStats(ctx context.Context, uid int64, ws *models.WeekSummary, start, end time.Time, monday, sunday string, now time.Time) error {
+	rows, err := r.pool.Query(ctx, `
+		SELECT b.start_at, b.end_at, b.status, b.kind, COALESCE(c.type, 'focus'), b.move_count
+		FROM blocks b LEFT JOIN categories c ON c.id = b.category_id
+		WHERE b.start_at >= $1 AND b.start_at < $2 AND b.user_id = $3`, start, end, uid)
+	if err != nil {
+		return fmt.Errorf("week day blocks: %w", err)
+	}
+	var blocks []review.Block
+	for rows.Next() {
+		var b review.Block
+		if err := rows.Scan(&b.StartAt, &b.EndAt, &b.Status, &b.Kind, &b.CategoryType, &b.MoveCount); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan day block: %w", err)
+		}
+		blocks = append(blocks, b)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	sleeps := map[string]review.Sleep{}
+	rows, err = r.pool.Query(ctx, `
+		SELECT date::text, sleep_at, wake_at FROM sleep_logs
+		WHERE date BETWEEN $1::date AND $2::date AND user_id = $3`, monday, sunday, uid)
+	if err != nil {
+		return fmt.Errorf("week day sleep: %w", err)
+	}
+	for rows.Next() {
+		var d string
+		var s review.Sleep
+		if err := rows.Scan(&d, &s.SleepAt, &s.WakeAt); err != nil {
+			rows.Close()
+			return err
+		}
+		sleeps[d] = s
+	}
+	rows.Close()
+
+	settings := map[string]string{}
+	rows, err = r.pool.Query(ctx, `SELECT key, value FROM settings WHERE user_id = $1 AND key IN ('target_wake', 'target_bedtime')`, uid)
+	if err != nil {
+		return fmt.Errorf("week day settings: %w", err)
+	}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			rows.Close()
+			return err
+		}
+		settings[k] = v
+	}
+	rows.Close()
+
+	ratings := map[string]int{}
+	for _, d := range ws.Days {
+		ratings[d.Date] = d.Rating
+	}
+	ws.DayStats, err = review.DayStats(monday, now, blocks, sleeps, ratings, settings)
+	if err != nil {
+		return err
+	}
+	for _, d := range ws.DayStats {
+		ws.Moves += d.Moves
+	}
+	return nil
+}
+
+// weekHabits lists active habits (and any habit with a log this week) with the days done.
+func (r *ReviewRepository) weekHabits(ctx context.Context, uid int64, monday, sunday string) ([]models.HabitWeek, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT h.id, h.name,
+		       COALESCE(array_agg(l.date::text ORDER BY l.date) FILTER (WHERE l.done), '{}')
+		FROM habits h
+		LEFT JOIN habit_logs l ON l.habit_id = h.id AND l.date BETWEEN $1::date AND $2::date
+		WHERE h.user_id = $3
+		GROUP BY h.id, h.name, h.active
+		HAVING h.active OR COUNT(l.date) FILTER (WHERE l.done) > 0
+		ORDER BY h.id`, monday, sunday, uid)
+	if err != nil {
+		return nil, fmt.Errorf("week habits: %w", err)
+	}
+	defer rows.Close()
+	out := []models.HabitWeek{}
+	for rows.Next() {
+		var h models.HabitWeek
+		if err := rows.Scan(&h.ID, &h.Name, &h.DoneDays); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// MaxAIReviewLength bounds a saved weekly review (matches the database check).
+const MaxAIReviewLength = 20000
+
+// GetAIReview returns the saved weekly review for the week starting monday, or nil.
+func (r *ReviewRepository) GetAIReview(ctx context.Context, uid int64, monday string) (*models.AIReview, error) {
+	var a models.AIReview
+	err := r.pool.QueryRow(ctx, `
+		SELECT week_start::text, content, updated_at FROM weekly_ai_reviews
+		WHERE user_id = $1 AND week_start = $2::date`, uid, monday,
+	).Scan(&a.WeekStart, &a.Content, &a.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load ai review: %w", err)
+	}
+	return &a, nil
+}
+
+// SaveAIReview stores (or replaces) the weekly review for the week starting monday.
+func (r *ReviewRepository) SaveAIReview(ctx context.Context, uid int64, monday, content string) error {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return errors.New("review is empty")
+	}
+	if utf8.RuneCountInString(content) > MaxAIReviewLength {
+		return fmt.Errorf("review is longer than %d characters", MaxAIReviewLength)
+	}
+	d, err := time.ParseInLocation("2006-01-02", monday, timezone.KolkataLocation)
+	if err != nil || d.Weekday() != time.Monday {
+		return errors.New("week must be a Monday (YYYY-MM-DD)")
+	}
+	_, err = r.pool.Exec(ctx, `
+		INSERT INTO weekly_ai_reviews (user_id, week_start, content) VALUES ($1, $2::date, $3)
+		ON CONFLICT (user_id, week_start) DO UPDATE SET content = EXCLUDED.content, updated_at = NOW()`,
+		uid, monday, content)
+	if err != nil {
+		return fmt.Errorf("save ai review: %w", err)
+	}
+	return nil
 }

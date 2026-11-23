@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 // WeekSummary is the data behind the weekly look-back (Monday–Sunday, IST).
 // Minutes are rounded to whole minutes; partial blocks count half towards done.
 type WeekSummary struct {
@@ -18,6 +20,46 @@ type WeekSummary struct {
 	AvgRating  *float64        `json:"avg_rating"`
 	Sleep      SleepStats      `json:"sleep"`
 	Tasks      TaskStats       `json:"tasks"`
+
+	// Per-day numbers (Mon..Sun), moves this week, habits, and the saved AI review if any.
+	DayStats []DayStats  `json:"day_stats"`
+	Moves    int         `json:"moves"`
+	Habits   []HabitWeek `json:"habits"`
+	AIReview *AIReview   `json:"ai_review"`
+}
+
+// DayStats is one day of the week in the Review page and the export.
+type DayStats struct {
+	Date          string   `json:"date"`
+	PlannedMin    int      `json:"planned_min"`
+	DoneMin       int      `json:"done_min"` // done planned blocks + half of partial
+	LoggedMin     int      `json:"logged_min"`
+	SkippedMin    int      `json:"skipped_min"`
+	FocusMin      int      `json:"focus_min"` // focus-type done/partial/logged time
+	Done          int      `json:"done"`
+	Partial       int      `json:"partial"`
+	Skipped       int      `json:"skipped"`
+	Unresolved    int      `json:"unresolved"`
+	CompletionPct *int     `json:"completion_pct"` // (done + ½ partial) / blocks that ended
+	Moves         int      `json:"moves"`
+	SleepHours    *float64 `json:"sleep_hours"`
+	WakeAt        *string  `json:"wake_at"`
+	UntrackedMin  *int     `json:"untracked_min"` // nil for days that haven't started
+	Rating        *int     `json:"rating"`
+}
+
+// HabitWeek is one habit's done days in the week.
+type HabitWeek struct {
+	ID       int64    `json:"id"`
+	Name     string   `json:"name"`
+	DoneDays []string `json:"done_days"`
+}
+
+// AIReview is the weekly review written in Claude Code (/weekly-review) and saved for the week.
+type AIReview struct {
+	WeekStart string    `json:"week_start"`
+	Content   string    `json:"content"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type TypeMinutes struct {
