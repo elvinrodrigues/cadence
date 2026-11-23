@@ -8,9 +8,10 @@ import { Icon } from '@/components/Icon';
 interface TopThreeCardProps {
   viewDate: string;
   tasks: Task[];
-  onToggleDone: (task: Task) => void;
-  onPlanTask: (task: Task) => void;
-  onOpenPickModal: () => void;
+  onToggleDone?: (task: Task) => void;
+  onPlanTask?: (task: Task) => void;
+  onOpenPickModal?: () => void;
+  readOnly?: boolean;
 }
 
 export function TopThreeCard({
@@ -19,6 +20,7 @@ export function TopThreeCard({
   onToggleDone,
   onPlanTask,
   onOpenPickModal,
+  readOnly = false,
 }: TopThreeCardProps) {
   const openOrDone = tasks.filter((t) => t.status !== 'dropped');
 
@@ -35,17 +37,21 @@ export function TopThreeCard({
 
       {openOrDone.length === 0 ? (
         <div style={{ marginTop: '8px' }}>
-          <div className="side-card-sub" style={{ marginBottom: '10px' }}>
-            Pick up to 3 tasks that would make this day a win.
+          <div className="side-card-sub" style={{ marginBottom: readOnly ? 0 : '10px' }}>
+            {readOnly
+              ? 'No top priorities picked for today.'
+              : 'Pick up to 3 tasks that would make this day a win.'}
           </div>
-          <button
-            type="button"
-            className="action-btn btn-sm"
-            style={{ width: '100%' }}
-            onClick={onOpenPickModal}
-          >
-            <Icon name="plus" size={12} /> Pick a task
-          </button>
+          {!readOnly && onOpenPickModal ? (
+            <button
+              type="button"
+              className="action-btn btn-sm"
+              style={{ width: '100%' }}
+              onClick={onOpenPickModal}
+            >
+              <Icon name="plus" size={12} /> Pick a task
+            </button>
+          ) : null}
         </div>
       ) : (
         <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -72,7 +78,9 @@ export function TopThreeCard({
                   type="button"
                   className={`task-round-check ${isDone ? 'is-checked' : ''}`}
                   aria-label={isDone ? 'Mark open' : 'Mark done'}
-                  onClick={() => onToggleDone(task)}
+                  disabled={readOnly}
+                  style={readOnly ? { cursor: 'default' } : undefined}
+                  onClick={readOnly ? undefined : () => onToggleDone?.(task)}
                 >
                   <Icon name={isDone ? 'check' : 'circle'} size={14} />
                 </button>
@@ -110,7 +118,7 @@ export function TopThreeCard({
                   ) : null}
                 </div>
 
-                {!isDone ? (
+                {!isDone && !readOnly && onPlanTask ? (
                   <button
                     type="button"
                     className="action-btn btn-sm"
@@ -124,7 +132,7 @@ export function TopThreeCard({
             );
           })}
 
-          {openOrDone.length < 3 ? (
+          {!readOnly && openOrDone.length < 3 && onOpenPickModal ? (
             <button
               type="button"
               className="btn-ghost btn-sm"

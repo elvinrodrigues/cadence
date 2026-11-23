@@ -9,6 +9,7 @@ import {
   formatTimeRange,
 } from '@/lib/timezone';
 import { useAppData } from '@/components/providers/AppDataProvider';
+import { useView } from '@/components/providers/ViewProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
@@ -22,6 +23,7 @@ interface UpcomingViewReadyProps {
 
 function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
   const { categories, debt, overdueTasks, refreshDebt } = useAppData();
+  const { view, isPartnerView } = useView();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
 
@@ -33,8 +35,8 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
   const loadUpcomingData = useCallback(async () => {
     try {
       const [data, tasksData] = await Promise.all([
-        api.getUpcomingBlocks(14),
-        api.getTasks({ status: 'all' }).catch(() => []),
+        api.getUpcomingBlocks(14, view),
+        api.getTasks({ status: 'all' }, view).catch(() => []),
       ]);
       setUpcomingData(data);
       setTasks(tasksData || []);
@@ -44,13 +46,13 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
         err instanceof Error ? err.message : 'Failed to load upcoming agenda';
       showToast('Failed to load upcoming agenda: ' + message, 'error');
     }
-  }, [showToast]);
+  }, [view, showToast]);
 
   useEffect(() => {
     let active = true;
     Promise.all([
-      api.getUpcomingBlocks(14),
-      api.getTasks({ status: 'all' }).catch(() => []),
+      api.getUpcomingBlocks(14, view),
+      api.getTasks({ status: 'all' }, view).catch(() => []),
     ])
       .then(([data, tasksData]) => {
         if (active) {
@@ -72,7 +74,7 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
     return () => {
       active = false;
     };
-  }, [showToast]);
+  }, [view, showToast]);
 
   const { handleBlockAction } = useBlockActions({
     onRefreshScreen: loadUpcomingData,
@@ -115,17 +117,19 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
     <div id="upcoming-view" className="sub-view">
       <div className="view-header">
         <h1 className="view-heading">Next 14 days</h1>
-        <button
-          type="button"
-          id="upcoming-add-block-btn"
-          className="btn-primary"
-          onClick={() => promptCreateBlock(today)}
-        >
-          <Icon name="plus" /> Plan block
-        </button>
+        {!isPartnerView ? (
+          <button
+            type="button"
+            id="upcoming-add-block-btn"
+            className="btn-primary"
+            onClick={() => promptCreateBlock(today)}
+          >
+            <Icon name="plus" /> Plan block
+          </button>
+        ) : null}
       </div>
 
-      {debt.count > 0 ? (
+      {debt.count > 0 && !isPartnerView ? (
         <div id="upcoming-debt-banner" className="error-box">
           <div
             style={{
@@ -203,15 +207,17 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                   >
                     {focusHours}h focus · {totalHours}h total
                   </span>
-                  <button
-                    type="button"
-                    className="action-btn btn-add-agenda-block"
-                    data-date={day.date}
-                    style={{ padding: '2px 6px', fontSize: '0.7rem' }}
-                    onClick={() => promptCreateBlock(day.date)}
-                  >
-                    + Plan
-                  </button>
+                  {!isPartnerView ? (
+                    <button
+                      type="button"
+                      className="action-btn btn-add-agenda-block"
+                      data-date={day.date}
+                      style={{ padding: '2px 6px', fontSize: '0.7rem' }}
+                      onClick={() => promptCreateBlock(day.date)}
+                    >
+                      + Plan
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
@@ -339,7 +345,7 @@ function UpcomingViewReady({ today }: UpcomingViewReadyProps) {
                             ) : null}
                           </div>
                         </div>
-                        {b.status === 'planned' && b.kind !== 'logged' ? (
+                        {!isPartnerView && b.status === 'planned' && b.kind !== 'logged' ? (
                           <div className="agenda-block-actions">
                             <button
                               type="button"

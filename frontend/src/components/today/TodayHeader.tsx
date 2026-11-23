@@ -12,6 +12,7 @@ interface TodayHeaderProps {
   onGoToDay: (date: string) => void;
   onPlanBlock: () => void;
   onLogTime: () => void;
+  readOnly?: boolean;
 }
 
 export function relativeDayLabel(
@@ -31,6 +32,7 @@ export function TodayHeader({
   onGoToDay,
   onPlanBlock,
   onLogTime,
+  readOnly = false,
 }: TodayHeaderProps) {
   const rel = relativeDayLabel(viewDate, currentDate);
   const noon = new Date(`${viewDate}T12:00:00+05:30`);
@@ -104,7 +106,7 @@ export function TodayHeader({
             Today
           </button>
         </div>
-        {canLogTime ? (
+        {!readOnly && canLogTime ? (
           <button
             id="log-time-btn"
             type="button"
@@ -114,9 +116,11 @@ export function TodayHeader({
             <Icon name="clock" /> Log time
           </button>
         ) : null}
-        <button id="add-block-btn" className="btn-primary" onClick={onPlanBlock}>
-          <Icon name="plus" /> Plan block
-        </button>
+        {!readOnly ? (
+          <button id="add-block-btn" className="btn-primary" onClick={onPlanBlock}>
+            <Icon name="plus" /> Plan block
+          </button>
+        ) : null}
         <Link
           href="/now"
           id="today-now-btn"

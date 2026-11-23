@@ -14,7 +14,8 @@ interface WeekBlockProps {
   overlaps: boolean;
   isOpen: boolean;
   onToggleOpen: () => void;
-  onAction: (block: Block, action: string) => void;
+  onAction?: (block: Block, action: string) => void;
+  readOnly?: boolean;
 }
 
 export function WeekBlock({
@@ -24,6 +25,7 @@ export function WeekBlock({
   isOpen,
   onToggleOpen,
   onAction,
+  readOnly = false,
 }: WeekBlockProps) {
   const st = blockState(block, now);
   const isLogged = st === 'logged';
@@ -51,6 +53,7 @@ export function WeekBlock({
 
   const handleActionClick = (e: React.MouseEvent, action: string) => {
     e.stopPropagation();
+    if (readOnly || !onAction) return;
     onAction(block, action);
   };
 
@@ -116,104 +119,18 @@ export function WeekBlock({
           Moved {block.move_count}/2
         </div>
       ) : null}
-      <div className="wblock-actions">
-        {isLogged ? (
-          <>
-            <button
-              type="button"
-              className="action-btn btn-sm"
-              data-action="edit"
-              onClick={(e) => handleActionClick(e, 'edit')}
-            >
-              <Icon name="edit" size={12} /> Edit
-            </button>
-            <button
-              type="button"
-              className="action-btn btn-sm is-danger"
-              data-action="delete"
-              onClick={(e) => handleActionClick(e, 'delete')}
-            >
-              <Icon name="trash" size={12} /> Delete
-            </button>
-          </>
-        ) : (
-          <>
-            {!resolved ? (
-              <>
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  data-action="done"
-                  onClick={(e) => handleActionClick(e, 'done')}
-                >
-                  <Icon name="check" size={12} /> Done
-                </button>
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  data-action="skip"
-                  onClick={(e) => handleActionClick(e, 'skip')}
-                >
-                  Skip
-                </button>
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  data-action="push-tomorrow"
-                  onClick={(e) => handleActionClick(e, 'push-tomorrow')}
-                >
-                  Push to tomorrow
-                </button>
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  data-action="move"
-                  onClick={(e) => handleActionClick(e, 'move')}
-                >
-                  Move
-                </button>
-              </>
-            ) : (
-              <>
-                {block.status !== 'done' ? (
-                  <button
-                    type="button"
-                    className="action-btn btn-sm"
-                    data-action="done"
-                    onClick={(e) => handleActionClick(e, 'done')}
-                  >
-                    <Icon name="check" size={12} /> Done
-                  </button>
-                ) : null}
-                {block.status !== 'partial' ? (
-                  <button
-                    type="button"
-                    className="action-btn btn-sm"
-                    data-action="partial"
-                    onClick={(e) => handleActionClick(e, 'partial')}
-                  >
-                    Partial
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  data-action="undo"
-                  onClick={(e) => handleActionClick(e, 'undo')}
-                >
-                  Undo
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              className="action-btn btn-sm"
-              data-action="edit"
-              onClick={(e) => handleActionClick(e, 'edit')}
-            >
-              <Icon name="edit" size={12} /> Edit
-            </button>
-            {canDeleteBlock(block, now) ? (
+      {!readOnly ? (
+        <div className="wblock-actions">
+          {isLogged ? (
+            <>
+              <button
+                type="button"
+                className="action-btn btn-sm"
+                data-action="edit"
+                onClick={(e) => handleActionClick(e, 'edit')}
+              >
+                <Icon name="edit" size={12} /> Edit
+              </button>
               <button
                 type="button"
                 className="action-btn btn-sm is-danger"
@@ -222,10 +139,98 @@ export function WeekBlock({
               >
                 <Icon name="trash" size={12} /> Delete
               </button>
-            ) : null}
-          </>
-        )}
-      </div>
+            </>
+          ) : (
+            <>
+              {!resolved ? (
+                <>
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="done"
+                    onClick={(e) => handleActionClick(e, 'done')}
+                  >
+                    <Icon name="check" size={12} /> Done
+                  </button>
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="skip"
+                    onClick={(e) => handleActionClick(e, 'skip')}
+                  >
+                    Skip
+                  </button>
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="push-tomorrow"
+                    onClick={(e) => handleActionClick(e, 'push-tomorrow')}
+                  >
+                    Push to tomorrow
+                  </button>
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="move"
+                    onClick={(e) => handleActionClick(e, 'move')}
+                  >
+                    Move
+                  </button>
+                </>
+              ) : (
+                <>
+                  {block.status !== 'done' ? (
+                    <button
+                      type="button"
+                      className="action-btn btn-sm"
+                      data-action="done"
+                      onClick={(e) => handleActionClick(e, 'done')}
+                    >
+                      <Icon name="check" size={12} /> Done
+                    </button>
+                  ) : null}
+                  {block.status !== 'partial' ? (
+                    <button
+                      type="button"
+                      className="action-btn btn-sm"
+                      data-action="partial"
+                      onClick={(e) => handleActionClick(e, 'partial')}
+                    >
+                      Partial
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="undo"
+                    onClick={(e) => handleActionClick(e, 'undo')}
+                  >
+                    Undo
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="action-btn btn-sm"
+                data-action="edit"
+                onClick={(e) => handleActionClick(e, 'edit')}
+              >
+                <Icon name="edit" size={12} /> Edit
+              </button>
+              {canDeleteBlock(block, now) ? (
+                <button
+                  type="button"
+                  className="action-btn btn-sm is-danger"
+                  data-action="delete"
+                  onClick={(e) => handleActionClick(e, 'delete')}
+                >
+                  <Icon name="trash" size={12} /> Delete
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

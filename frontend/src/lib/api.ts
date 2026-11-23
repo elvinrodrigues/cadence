@@ -101,6 +101,28 @@ export async function apiRequest<T = unknown>(
   return data as T;
 }
 
+// Whose data a read is for: the signed-in user, or (read-only) their partner.
+export type ViewAs = 'me' | 'partner';
+
+export interface PublicUser {
+  id: number;
+  username: string;
+  display_name: string;
+}
+
+export interface MeResponse {
+  authenticated: boolean;
+  user: PublicUser;
+  partner: PublicUser | null;
+}
+
+// viewPath adds ?as=partner to a read when viewing the partner. The server allows this only
+// on schedule reads (blocks, tasks, categories, habits, sleep, reviews, wake/bed settings).
+export function viewPath(path: string, view: ViewAs = 'me'): string {
+  if (view !== 'partner') return path;
+  return `${path}${path.includes('?') ? '&' : '?'}as=partner`;
+}
+
 export const api = {
   // Auth
   login: (username: string, password: string) =>
@@ -114,9 +136,11 @@ export const api = {
     }),
   checkAuth: () =>
     apiRequest<{ authenticated: boolean }>('/api/auth/me'),
+  getMe: () => apiRequest<MeResponse>('/api/auth/me'),
 
   // Categories
-  getCategories: () => apiRequest<Category[]>('/api/categories'),
+  getCategories: (view?: ViewAs) =>
+    apiRequest<Category[]>(viewPath('/api/categories', view)),
   createCategory: (cat: CategoryPayload) =>
     apiRequest<Category>('/api/categories', {
       method: 'POST',
@@ -133,14 +157,18 @@ export const api = {
     }),
 
   // Blocks
-  getBlocksForDate: (dateStr: string) =>
-    apiRequest<Block[]>(`/api/blocks?date=${encodeURIComponent(dateStr)}`),
-  getWeekBlocks: (dateStr: string) =>
-    apiRequest<WeekResponse>(
-      `/api/blocks/week?date=${encodeURIComponent(dateStr)}`
+  getBlocksForDate: (dateStr: string, view?: ViewAs) =>
+    apiRequest<Block[]>(
+      viewPath(`/api/blocks?date=${encodeURIComponent(dateStr)}`, view)
     ),
-  getUpcomingBlocks: (days = 14) =>
-    apiRequest<UpcomingResponse>(`/api/blocks/upcoming?days=${days}`),
+  getWeekBlocks: (dateStr: string, view?: ViewAs) =>
+    apiRequest<WeekResponse>(
+      viewPath(`/api/blocks/week?date=${encodeURIComponent(dateStr)}`, view)
+    ),
+  getUpcomingBlocks: (days = 14, view?: ViewAs) =>
+    apiRequest<UpcomingResponse>(
+      viewPath(`/api/blocks/upcoming?days=${days}`, view)
+    ),
   getDebt: () => apiRequest<DebtResponse>('/api/blocks/debt'),
   createBlock: (block: CreateBlockPayload) =>
     apiRequest<Block>('/api/blocks', {
@@ -178,7 +206,8 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
-  getRunningBlock: () => apiRequest<Block | null>('/api/blocks/running'),
+  getRunningBlock: (view?: ViewAs) =>
+    apiRequest<Block | null>(viewPath('/api/blocks/running', view)),
 
   // Templates
   getTemplates: () => apiRequest<Template[]>('/api/templates'),
@@ -203,7 +232,8 @@ export const api = {
     ),
 
   // Settings
-  getSettings: () => apiRequest<Settings>('/api/settings'),
+  getSettings: (view?: ViewAs) =>
+    apiRequest<Settings>(viewPath('/api/settings', view)),
   updateSettings: (settings: Settings) =>
     apiRequest<Settings>('/api/settings', {
       method: 'PUT',
@@ -211,8 +241,10 @@ export const api = {
     }),
 
   // Habits
-  getHabits: (dateStr: string) =>
-    apiRequest<Habit[]>(`/api/habits?date=${encodeURIComponent(dateStr)}`),
+  getHabits: (dateStr: string, view?: ViewAs) =>
+    apiRequest<Habit[]>(
+      viewPath(`/api/habits?date=${encodeURIComponent(dateStr)}`, view)
+    ),
   getAllHabits: () => apiRequest<Habit[]>('/api/habits/all'),
   createHabit: (name: string) =>
     apiRequest<Habit>('/api/habits', {
@@ -240,47 +272,58 @@ export const api = {
     ),
 
   // Sleep
-  getSleep: (dateStr: string) =>
-    apiRequest<SleepLog>(`/api/sleep?date=${encodeURIComponent(dateStr)}`),
+  getSleep: (dateStr: string, view?: ViewAs) =>
+    apiRequest<SleepLog>(
+      viewPath(`/api/sleep?date=${encodeURIComponent(dateStr)}`, view)
+    ),
   logSleep: (data: LogSleepPayload) =>
     apiRequest<SleepLog>('/api/sleep', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  getSleepSummary: (dateStr: string) =>
+  getSleepSummary: (dateStr: string, view?: ViewAs) =>
     apiRequest<SleepSummary>(
-      `/api/sleep/summary?date=${encodeURIComponent(dateStr)}`
+      viewPath(`/api/sleep/summary?date=${encodeURIComponent(dateStr)}`, view)
     ),
 
   // Daily Reviews
-  getDayReview: (dateStr: string) =>
+  getDayReview: (dateStr: string, view?: ViewAs) =>
     apiRequest<DailyReview>(
-      `/api/review/day?date=${encodeURIComponent(dateStr)}`
+      viewPath(`/api/review/day?date=${encodeURIComponent(dateStr)}`, view)
     ),
   closeDay: (data: CloseDayPayload) =>
     apiRequest<DailyReview>('/api/review/day/close', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  getWeekSummary: (dateStr?: string) =>
+  getWeekSummary: (dateStr?: string, view?: ViewAs) =>
     apiRequest<WeekSummary>(
-      dateStr
-        ? `/api/review/week?date=${encodeURIComponent(dateStr)}`
-        : '/api/review/week'
+      viewPath(
+        dateStr
+          ? `/api/review/week?date=${encodeURIComponent(dateStr)}`
+          : '/api/review/week',
+        view
+      )
     ),
 
   // Tasks
-  getTasks: (params?: {
-    status?: 'open' | 'done' | 'dropped' | 'all' | 'overdue';
-    focus_date?: string;
-  }) => {
+  getTasks: (
+    params?: {
+      status?: 'open' | 'done' | 'dropped' | 'all' | 'overdue';
+      focus_date?: string;
+    },
+    view?: ViewAs
+  ) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
     if (params?.focus_date) q.set('focus_date', params.focus_date);
     const qs = q.toString();
-    return apiRequest<Task[]>(qs ? `/api/tasks?${qs}` : '/api/tasks');
+    return apiRequest<Task[]>(
+      viewPath(qs ? `/api/tasks?${qs}` : '/api/tasks', view)
+    );
   },
-  getTask: (id: number) => apiRequest<Task>(`/api/tasks/${id}`),
+  getTask: (id: number, view?: ViewAs) =>
+    apiRequest<Task>(viewPath(`/api/tasks/${id}`, view)),
   createTask: (task: CreateTaskPayload) =>
     apiRequest<Task>('/api/tasks', {
       method: 'POST',

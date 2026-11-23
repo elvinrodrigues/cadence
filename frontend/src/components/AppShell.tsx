@@ -13,6 +13,7 @@ import {
   AppDataProvider,
   useAppData,
 } from '@/components/providers/AppDataProvider';
+import { ViewProvider, useView } from '@/components/providers/ViewProvider';
 import { ModalProvider, useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
@@ -38,6 +39,7 @@ function AppShellInner({
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
   const { debt, overdueTasks, refreshDebt, now, runningBlock } = useAppData();
+  const { partner, view, setView, isPartnerView, partnerLabel } = useView();
   const { handleBlockAction } = useBlockActions({ onRefreshScreen: refreshDebt });
   const [clock, setClock] = useState('');
   const [runningElapsed, setRunningElapsed] = useState('');
@@ -66,6 +68,7 @@ function AppShellInner({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isPartnerView) return;
       if (e.key === 'n' || e.key === 'N') {
         if (e.altKey || e.ctrlKey || e.metaKey) return;
         if (document.querySelector('.modal-backdrop')) return;
@@ -184,6 +187,31 @@ function AppShellInner({
             </button>
           </nav>
 
+          {partner ? (
+            <div
+              className="header-view-switch"
+              role="group"
+              aria-label="Switch schedule view"
+            >
+              <button
+                type="button"
+                className={`view-switch-btn ${view === 'me' ? 'active' : ''}`}
+                aria-pressed={view === 'me'}
+                onClick={() => setView('me')}
+              >
+                You
+              </button>
+              <button
+                type="button"
+                className={`view-switch-btn ${view === 'partner' ? 'active' : ''}`}
+                aria-pressed={view === 'partner'}
+                onClick={() => setView('partner')}
+              >
+                {partnerLabel}
+              </button>
+            </div>
+          ) : null}
+
           <div className="header-actions">
             {runningBlock ? (
               <Link
@@ -244,6 +272,23 @@ function AppShellInner({
           </div>
         </div>
       </header>
+
+      {isPartnerView && pathname !== '/settings' ? (
+        <div className="partner-banner" role="status">
+          <div className="partner-banner-inner">
+            <span>
+              Viewing {partnerLabel}&apos;s schedule · read-only
+            </span>
+            <button
+              type="button"
+              className="partner-banner-btn"
+              onClick={() => setView('me')}
+            >
+              Back to mine
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {authState === 'authed' ? (
         <main className="app-container">{children}</main>
@@ -324,14 +369,16 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <ToastProvider>
       <AppDataProvider authenticated={authState === 'authed'}>
-        <ModalProvider>
-          <AppShellInner
-            authState={authState}
-            setAuthState={setAuthState}
-          >
-            {children}
-          </AppShellInner>
-        </ModalProvider>
+        <ViewProvider authenticated={authState === 'authed'}>
+          <ModalProvider>
+            <AppShellInner
+              authState={authState}
+              setAuthState={setAuthState}
+            >
+              {children}
+            </AppShellInner>
+          </ModalProvider>
+        </ViewProvider>
       </AppDataProvider>
     </ToastProvider>
   );

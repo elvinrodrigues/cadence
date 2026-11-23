@@ -13,9 +13,12 @@ interface DayColumnProps {
   now: number;
   openBlockIds: Set<number>;
   onOpenDay: (date: string) => void;
-  onAddBlock: (date: string) => void;
+  onAddBlock?: (date: string) => void;
   onToggleBlockOpen: (id: number) => void;
-  onBlockAction: (block: Block, action: string) => void;
+  onBlockAction?: (block: Block, action: string) => void;
+  partnerDay?: DayWorkload | null;
+  partnerLabel?: string;
+  readOnly?: boolean;
 }
 
 export function DayColumn({
@@ -28,6 +31,9 @@ export function DayColumn({
   onAddBlock,
   onToggleBlockOpen,
   onBlockAction,
+  partnerDay = null,
+  partnerLabel = 'Partner',
+  readOnly = false,
 }: DayColumnProps) {
   const isToday = day.date === currentDate;
   const isPast = day.date < currentDate;
@@ -123,35 +129,107 @@ export function DayColumn({
         </div>
       ) : null}
 
-      <div className="day-blocks">
-        {blocks.length === 0 ? (
-          <div className="day-empty">
-            {isPast ? 'Nothing logged' : 'Nothing planned'}
+      {partnerDay ? (
+        <div className="day-both-lanes">
+          <div className="day-lane day-lane-mine">
+            <div className="day-lane-header">You</div>
+            <div className="day-blocks">
+              {blocks.length === 0 ? (
+                <div className="day-empty">
+                  {isPast ? 'Nothing logged' : 'Nothing planned'}
+                </div>
+              ) : (
+                blocks.map((b) => (
+                  <WeekBlock
+                    key={b.id}
+                    block={b}
+                    now={now}
+                    overlaps={overlapIds.has(b.id)}
+                    isOpen={openBlockIds.has(b.id)}
+                    readOnly={readOnly}
+                    onToggleOpen={() => onToggleBlockOpen(b.id)}
+                    onAction={onBlockAction}
+                  />
+                ))
+              )}
+            </div>
+            {!isPast && !readOnly && onAddBlock ? (
+              <button
+                type="button"
+                className="day-add"
+                onClick={() => onAddBlock(day.date)}
+              >
+                <Icon name="plus" size={14} /> Add
+              </button>
+            ) : null}
           </div>
-        ) : (
-          blocks.map((b) => (
-            <WeekBlock
-              key={b.id}
-              block={b}
-              now={now}
-              overlaps={overlapIds.has(b.id)}
-              isOpen={openBlockIds.has(b.id)}
-              onToggleOpen={() => onToggleBlockOpen(b.id)}
-              onAction={onBlockAction}
-            />
-          ))
-        )}
-      </div>
 
-      {!isPast ? (
-        <button
-          type="button"
-          className="day-add"
-          onClick={() => onAddBlock(day.date)}
-        >
-          <Icon name="plus" size={14} /> Add
-        </button>
-      ) : null}
+          <div className="day-lane day-lane-partner">
+            <div className="day-lane-header">{partnerLabel}</div>
+            <div className="day-blocks">
+              {(() => {
+                const partnerBlocks = [...(partnerDay.blocks || [])].sort(
+                  (a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)
+                );
+                const partnerOverlapIds = new Set(
+                  partnerDay.overlapping_block_ids || []
+                );
+                if (partnerBlocks.length === 0) {
+                  return (
+                    <div className="day-empty">
+                      {isPast ? 'Nothing logged' : 'Nothing planned'}
+                    </div>
+                  );
+                }
+                return partnerBlocks.map((b) => (
+                  <WeekBlock
+                    key={b.id}
+                    block={b}
+                    now={now}
+                    overlaps={partnerOverlapIds.has(b.id)}
+                    isOpen={openBlockIds.has(b.id)}
+                    readOnly={true}
+                    onToggleOpen={() => onToggleBlockOpen(b.id)}
+                  />
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="day-blocks">
+            {blocks.length === 0 ? (
+              <div className="day-empty">
+                {isPast ? 'Nothing logged' : 'Nothing planned'}
+              </div>
+            ) : (
+              blocks.map((b) => (
+                <WeekBlock
+                  key={b.id}
+                  block={b}
+                  now={now}
+                  overlaps={overlapIds.has(b.id)}
+                  isOpen={openBlockIds.has(b.id)}
+                  readOnly={readOnly}
+                  onToggleOpen={() => onToggleBlockOpen(b.id)}
+                  onAction={onBlockAction}
+                />
+              ))
+            )}
+          </div>
+
+          {!isPast && !readOnly && onAddBlock ? (
+            <button
+              type="button"
+              className="day-add"
+              onClick={() => onAddBlock(day.date)}
+            >
+              <Icon name="plus" size={14} /> Add
+            </button>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }

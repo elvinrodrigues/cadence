@@ -26,10 +26,11 @@ interface TimelineListProps {
   settings: Settings;
   openBlockIds: Set<number>;
   onToggleBlockOpen: (id: number) => void;
-  onBlockAction: (block: Block, action: string) => void;
-  onPlanBlock: () => void;
-  onPlanInGap: (gap: FreeGap, atMin?: number) => void;
-  onLogTimeInGap: (gap: FreeGap, prefill?: { start: number; end: number }) => void;
+  onBlockAction?: (block: Block, action: string) => void;
+  onPlanBlock?: () => void;
+  onPlanInGap?: (gap: FreeGap, atMin?: number) => void;
+  onLogTimeInGap?: (gap: FreeGap, prefill?: { start: number; end: number }) => void;
+  readOnly?: boolean;
 }
 
 function nextPlannedId(blocks: Block[], now: number): number | null {
@@ -51,6 +52,7 @@ export function TimelineList({
   onPlanBlock,
   onPlanInGap,
   onLogTimeInGap,
+  readOnly = false,
 }: TimelineListProps) {
   const sortedBlocks = [...blocks].sort(
     (a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)
@@ -58,22 +60,24 @@ export function TimelineList({
   const nowMin = nowMinutesIntoDay(viewDate, now);
   const { wake, bed } = awakeWindow(settings);
 
-  // Untracked gaps in elapsed window (minGap 15)
+  // Untracked gaps in elapsed window (minGap 15) - none in readOnly
   const elapsed = elapsedAwakeWindow(viewDate, currentDate, nowMin, settings);
   const untracked =
-    elapsed && elapsed.end > elapsed.start
+    !readOnly && elapsed && elapsed.end > elapsed.start
       ? untrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
       : [];
 
-  // Future free slots (minGap 45)
+  // Future free slots (minGap 45) - none in readOnly
   let futureSlots: FreeGap[] = [];
-  if (viewDate === currentDate) {
-    const from = Math.max(wake, ceilTo(nowMin, 15));
-    if (from < bed) {
-      futureSlots = freeGaps(viewDate, sortedBlocks, from, bed, 45);
+  if (!readOnly) {
+    if (viewDate === currentDate) {
+      const from = Math.max(wake, ceilTo(nowMin, 15));
+      if (from < bed) {
+        futureSlots = freeGaps(viewDate, sortedBlocks, from, bed, 45);
+      }
+    } else if (viewDate > currentDate) {
+      futureSlots = freeGaps(viewDate, sortedBlocks, wake, bed, 45);
     }
-  } else if (viewDate > currentDate) {
-    futureSlots = freeGaps(viewDate, sortedBlocks, wake, bed, 45);
   }
 
   if (sortedBlocks.length === 0 && untracked.length === 0) {
@@ -92,7 +96,7 @@ export function TimelineList({
             ? 'No blocks on this day.'
             : '45–120 minutes, a verb and an outcome. Unfinished blocks become debt.'}
         </p>
-        {!past ? (
+        {!past && !readOnly && onPlanBlock ? (
           <button
             type="button"
             className="btn-primary"
@@ -156,6 +160,7 @@ export function TimelineList({
                     now={now}
                     isNext={item.block.id === nextId}
                     isOpen={openBlockIds.has(item.block.id)}
+                    readOnly={readOnly}
                     onToggleOpen={() => onToggleBlockOpen(item.block.id)}
                     onAction={onBlockAction}
                   />
@@ -168,7 +173,7 @@ export function TimelineList({
                     className="tl-untracked"
                     onClick={() => {
                       const prefill = logPrefill(item.gap.start, item.gap.end, nowMin);
-                      onLogTimeInGap(item.gap, prefill);
+                      onLogTimeInGap?.(item.gap, prefill);
                     }}
                   >
                     Untracked · {formatSpan(item.gap.end - item.gap.start)} · log what you did
@@ -180,7 +185,7 @@ export function TimelineList({
                   <button
                     type="button"
                     className="tl-free"
-                    onClick={() => onPlanInGap(item.gap)}
+                    onClick={() => onPlanInGap?.(item.gap)}
                   >
                     Free · {formatSpan(item.gap.end - item.gap.start)} · plan a
                     block

@@ -13,6 +13,7 @@ import {
 import { api, ApiError } from '@/lib/api';
 import { addDays, formatDateFriendly, getMondayOfWeek } from '@/lib/timezone';
 import { useAppData } from '@/components/providers/AppDataProvider';
+import { useView } from '@/components/providers/ViewProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
@@ -32,40 +33,69 @@ interface WeekViewReadyProps {
 function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
   const router = useRouter();
   const { categories, now, refreshDebt } = useAppData();
+  const { partner, view, isPartnerView, partnerLabel } = useView();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
 
   const [weekStartDate, setWeekStartDate] = useState<string>(initialWeekStart);
   const [weekData, setWeekData] = useState<WeekResponse | null>(null);
+  const [partnerWeekData, setPartnerWeekData] = useState<WeekResponse | null>(null);
+  const [bothMode, setBothMode] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('cadence.weekBoth') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [tasks, setTasks] = useState<Task[]>([]);
   const [openBlockIds, setOpenBlockIds] = useState<Set<number>>(new Set());
 
+  const handleToggleBoth = () => {
+    setBothMode((prev) => {
+      const next = !prev;
+      try {
+        sessionStorage.setItem('cadence.weekBoth', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
   const loadWeekData = useCallback(async () => {
     try {
-      const [data, tasksData] = await Promise.all([
-        api.getWeekBlocks(weekStartDate),
-        api.getTasks({ status: 'all' }).catch(() => []),
+      const isBoth = Boolean(bothMode && partner && view === 'me');
+      const [data, tasksData, pData] = await Promise.all([
+        api.getWeekBlocks(weekStartDate, view),
+        api.getTasks({ status: 'all' }, view).catch(() => []),
+        isBoth
+          ? api.getWeekBlocks(weekStartDate, 'partner').catch(() => null)
+          : Promise.resolve(null),
       ]);
       setWeekData(data);
       setTasks(tasksData || []);
+      setPartnerWeekData(pData);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       const message =
         err instanceof Error ? err.message : 'Failed to load week view';
       showToast('Failed to load week view: ' + message, 'error');
     }
-  }, [weekStartDate, showToast]);
+  }, [weekStartDate, view, bothMode, partner, showToast]);
 
   useEffect(() => {
     let active = true;
+    const isBoth = Boolean(bothMode && partner && view === 'me');
     Promise.all([
-      api.getWeekBlocks(weekStartDate),
-      api.getTasks({ status: 'all' }).catch(() => []),
+      api.getWeekBlocks(weekStartDate, view),
+      api.getTasks({ status: 'all' }, view).catch(() => []),
+      isBoth
+        ? api.getWeekBlocks(weekStartDate, 'partner').catch(() => null)
+        : Promise.resolve(null),
     ])
-      .then(([data, tasksData]) => {
+      .then(([data, tasksData, pData]) => {
         if (active) {
           setWeekData(data);
           setTasks(tasksData || []);
+          setPartnerWeekData(pData);
         }
       })
       .catch((err) => {
@@ -80,7 +110,7 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
     return () => {
       active = false;
     };
-  }, [weekStartDate, showToast]);
+  }, [weekStartDate, view, bothMode, partner, showToast]);
 
   const { handleBlockAction } = useBlockActions({
     onRefreshScreen: loadWeekData,
@@ -230,9 +260,10 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
       <WeekLookback
         weekDate={weekStartDate}
         onClose={closeModal}
+        view={view}
       />
     );
-  }, [weekStartDate, openModal, closeModal]);
+  }, [weekStartDate, view, openModal, closeModal]);
 
   const allBlocks: Block[] =
     weekData?.days.flatMap((d) => d.blocks || []) || [];
@@ -250,22 +281,26 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
           >
             <Icon name="chart" /> Look back
           </button>
-          <button
-            type="button"
-            id="week-templates-btn"
-            className="action-btn"
-            onClick={openTemplatesModal}
-          >
-            <Icon name="bolt" /> Templates
-          </button>
-          <button
-            type="button"
-            id="week-add-block-btn"
-            className="btn-primary"
-            onClick={() => promptCreateBlock(weekStartDate)}
-          >
-            <Icon name="plus" /> Block
-          </button>
+          {!isPartnerView ? (
+            <>
+              <button
+                type="button"
+                id="week-templates-btn"
+                className="action-btn"
+                onClick={openTemplatesModal}
+              >
+                <Icon name="bolt" /> Templates
+              </button>
+              <button
+                type="button"
+                id="week-add-block-btn"
+                className="btn-primary"
+                onClick={() => promptCreateBlock(weekStartDate)}
+              >
+                <Icon name="plus" /> Block
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -297,14 +332,27 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
             ›
           </button>
         </div>
-        <button
-          type="button"
-          id="week-today-btn"
-          className="action-btn"
-          onClick={() => setWeekStartDate(getMondayOfWeek(today))}
-        >
-          This week
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {partner && view === 'me' ? (
+            <button
+              type="button"
+              id="week-both-btn"
+              className={`action-btn ${bothMode ? 'active' : ''}`}
+              aria-pressed={bothMode}
+              onClick={handleToggleBoth}
+            >
+              Both
+            </button>
+          ) : null}
+          <button
+            type="button"
+            id="week-today-btn"
+            className="action-btn"
+            onClick={() => setWeekStartDate(getMondayOfWeek(today))}
+          >
+            This week
+          </button>
+        </div>
       </div>
 
       <WeekSummary blocks={allBlocks} now={now} />
@@ -314,6 +362,11 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
           const tasksDueThisDay = tasks.filter(
             (t) => t.due_date === day.date && t.status !== 'dropped'
           );
+          const partnerDay =
+            bothMode && partner && view === 'me'
+              ? partnerWeekData?.days.find((d) => d.date === day.date) || null
+              : null;
+
           return (
             <DayColumn
               key={day.date}
@@ -322,10 +375,13 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
               tasksDue={tasksDueThisDay}
               now={now}
               openBlockIds={openBlockIds}
+              partnerDay={partnerDay}
+              partnerLabel={partnerLabel}
+              readOnly={isPartnerView}
               onOpenDay={(d) => router.push(`/?date=${d}`)}
-              onAddBlock={(d) => promptCreateBlock(d)}
+              onAddBlock={isPartnerView ? undefined : (d) => promptCreateBlock(d)}
               onToggleBlockOpen={toggleBlockOpen}
-              onBlockAction={handleBlockAction}
+              onBlockAction={isPartnerView ? undefined : handleBlockAction}
             />
           );
         })}

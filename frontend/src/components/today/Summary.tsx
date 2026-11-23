@@ -24,7 +24,8 @@ interface SummaryProps {
   habits: Habit[];
   settings: Settings;
   sleepSummary: SleepSummary | null;
-  onOpenSleepModal: () => void;
+  onOpenSleepModal?: () => void;
+  readOnly?: boolean;
 }
 
 export function Summary({
@@ -36,6 +37,7 @@ export function Summary({
   settings,
   sleepSummary,
   onOpenSleepModal,
+  readOnly = false,
 }: SummaryProps) {
   const isFuture = viewDate > currentDate;
   const { doneMin, plannedMin } = focusSummary(blocks);
@@ -56,22 +58,45 @@ export function Summary({
     );
   } else if (log) {
     const under = log.duration_hours < 6;
-    sleepTile = (
-      <button
-        type="button"
-        className="stat"
-        id="stat-sleep"
-        title="Edit sleep log"
-        onClick={onOpenSleepModal}
-      >
-        <div className="stat-label">Sleep</div>
-        <div className={`stat-value ${under ? 'is-warn' : ''}`}>
-          {log.duration_hours.toFixed(1)}h
+    if (readOnly) {
+      sleepTile = (
+        <div className="stat" id="stat-sleep">
+          <div className="stat-label">Sleep</div>
+          <div className={`stat-value ${under ? 'is-warn' : ''}`}>
+            {log.duration_hours.toFixed(1)}h
+          </div>
+          {avg ? (
+            <div className="stat-sub">7-day avg {avg.toFixed(1)}h</div>
+          ) : null}
         </div>
-        {avg ? (
-          <div className="stat-sub">7-day avg {avg.toFixed(1)}h</div>
-        ) : null}
-      </button>
+      );
+    } else {
+      sleepTile = (
+        <button
+          type="button"
+          className="stat"
+          id="stat-sleep"
+          title="Edit sleep log"
+          onClick={onOpenSleepModal}
+        >
+          <div className="stat-label">Sleep</div>
+          <div className={`stat-value ${under ? 'is-warn' : ''}`}>
+            {log.duration_hours.toFixed(1)}h
+          </div>
+          {avg ? (
+            <div className="stat-sub">7-day avg {avg.toFixed(1)}h</div>
+          ) : null}
+        </button>
+      );
+    }
+  } else if (readOnly) {
+    sleepTile = (
+      <div className="stat" id="stat-sleep">
+        <div className="stat-label">Sleep</div>
+        <div className="stat-value">
+          <small>—</small>
+        </div>
+      </div>
     );
   } else {
     sleepTile = (

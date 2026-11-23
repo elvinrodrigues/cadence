@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { WeekSummary, Settings } from '@/lib/types';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, ViewAs } from '@/lib/api';
 import { formatHours, formatSpan } from '@/lib/today-layout';
 import { formatDateFriendly, TIMEZONE } from '@/lib/timezone';
 import { Icon } from '@/components/Icon';
@@ -10,6 +10,7 @@ import { Icon } from '@/components/Icon';
 interface WeekLookbackProps {
   weekDate: string;
   onClose?: () => void;
+  view?: ViewAs;
 }
 
 const TYPE_COLORS: Record<string, string> = {
@@ -30,7 +31,7 @@ const TYPE_LABELS: Record<string, string> = {
   rest: 'Rest',
 };
 
-export function WeekLookback({ weekDate, onClose }: WeekLookbackProps) {
+export function WeekLookback({ weekDate, onClose, view = 'me' }: WeekLookbackProps) {
   const [summary, setSummary] = useState<WeekSummary | null>(null);
   const [settings, setSettings] = useState<Settings>({});
   const [loading, setLoading] = useState(true);
@@ -42,8 +43,8 @@ export function WeekLookback({ weekDate, onClose }: WeekLookbackProps) {
     setError(null);
 
     Promise.all([
-      api.getWeekSummary(weekDate),
-      api.getSettings().catch(() => ({})),
+      api.getWeekSummary(weekDate, view),
+      api.getSettings(view).catch(() => ({})),
     ])
       .then(([sum, setts]) => {
         if (!active) return;
@@ -63,7 +64,7 @@ export function WeekLookback({ weekDate, onClose }: WeekLookbackProps) {
     return () => {
       active = false;
     };
-  }, [weekDate]);
+  }, [weekDate, view]);
 
   if (loading) {
     return (

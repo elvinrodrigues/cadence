@@ -11,6 +11,7 @@ import {
   FreeGap,
   Habit,
   LogSleepPayload,
+  Settings,
   SleepSummary,
   Task,
 } from '@/lib/types';
@@ -29,11 +30,13 @@ import { isRunning, formatClock, elapsedMs } from '@/lib/actual';
 import { shouldShowMorningCard } from '@/lib/routines';
 import { Icon } from '@/components/Icon';
 import { useAppData } from '@/components/providers/AppDataProvider';
+import { useView } from '@/components/providers/ViewProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
 import { createInFlight } from '@/lib/inflight';
 import { TodayHeader } from '@/components/today/TodayHeader';
+import { PartnerNowChip } from '@/components/today/PartnerNowChip';
 import { Summary } from '@/components/today/Summary';
 import { HabitsWidget } from '@/components/today/HabitsWidget';
 import { TimelineList } from '@/components/today/TimelineList';
@@ -74,15 +77,19 @@ function TodayViewReady({
   const router = useRouter();
   const { categories, settings, debt, overdueTasks, now, isDesktop, refreshDebt } =
     useAppData();
+  const { partner, view, isPartnerView, partnerLabel, setView } = useView();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
 
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [sleepSummary, setSleepSummary] = useState<SleepSummary | null>(null);
+  const [partnerSettings, setPartnerSettings] = useState<Settings | null>(null);
+  const activeSettings =
+    isPartnerView && partnerSettings ? partnerSettings : settings;
   const daySettings = useMemo(
-    () => withActualWake(settings, sleepSummary?.today_log, viewDate),
-    [settings, sleepSummary, viewDate]
+    () => withActualWake(activeSettings, sleepSummary?.today_log, viewDate),
+    [activeSettings, sleepSummary, viewDate]
   );
   const [todayReview, setTodayReview] = useState<DailyReview | null>(null);
   const [pinnedTasks, setPinnedTasks] = useState<Task[]>([]);
@@ -139,13 +146,17 @@ function TodayViewReady({
         fetchedReview,
         fetchedPinned,
         fetchedOpen,
+        fetchedSettings,
       ] = await Promise.all([
-        api.getBlocksForDate(viewDate),
-        api.getHabits(viewDate).catch(() => []),
-        api.getSleepSummary(viewDate).catch(() => null),
-        api.getDayReview(viewDate).catch(() => null),
-        api.getTasks({ focus_date: viewDate }).catch(() => []),
-        api.getTasks({ status: 'open' }).catch(() => []),
+        api.getBlocksForDate(viewDate, view),
+        api.getHabits(viewDate, view).catch(() => []),
+        api.getSleepSummary(viewDate, view).catch(() => null),
+        api.getDayReview(viewDate, view).catch(() => null),
+        api.getTasks({ focus_date: viewDate }, view).catch(() => []),
+        api.getTasks({ status: 'open' }, view).catch(() => []),
+        view === 'partner'
+          ? api.getSettings('partner').catch(() => null)
+          : Promise.resolve(null),
       ]);
       setBlocks(fetchedBlocks || []);
       setHabits(fetchedHabits || []);
@@ -153,24 +164,28 @@ function TodayViewReady({
       setTodayReview(fetchedReview);
       setPinnedTasks(fetchedPinned || []);
       setOpenTasks(fetchedOpen || []);
+      setPartnerSettings(fetchedSettings);
       setDataLoaded(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       showToast('Failed to load today', 'error');
     }
-  }, [viewDate, showToast]);
+  }, [viewDate, view, showToast]);
 
   useEffect(() => {
     let active = true;
     Promise.all([
-      api.getBlocksForDate(viewDate),
-      api.getHabits(viewDate).catch(() => []),
-      api.getSleepSummary(viewDate).catch(() => null),
-      api.getDayReview(viewDate).catch(() => null),
-      api.getTasks({ focus_date: viewDate }).catch(() => []),
-      api.getTasks({ status: 'open' }).catch(() => []),
+      api.getBlocksForDate(viewDate, view),
+      api.getHabits(viewDate, view).catch(() => []),
+      api.getSleepSummary(viewDate, view).catch(() => null),
+      api.getDayReview(viewDate, view).catch(() => null),
+      api.getTasks({ focus_date: viewDate }, view).catch(() => []),
+      api.getTasks({ status: 'open' }, view).catch(() => []),
+      view === 'partner'
+        ? api.getSettings('partner').catch(() => null)
+        : Promise.resolve(null),
     ])
-      .then(([b, h, s, r, p, o]) => {
+      .then(([b, h, s, r, p, o, setts]) => {
         if (!active) return;
         setBlocks(b || []);
         setHabits(h || []);
@@ -178,6 +193,7 @@ function TodayViewReady({
         setTodayReview(r);
         setPinnedTasks(p || []);
         setOpenTasks(o || []);
+        setPartnerSettings(setts);
         setDataLoaded(true);
       })
       .catch((err) => {
@@ -188,7 +204,7 @@ function TodayViewReady({
     return () => {
       active = false;
     };
-  }, [viewDate, showToast]);
+  }, [viewDate, view, showToast]);
 
   const { handleBlockAction } = useBlockActions({
     onRefreshScreen: loadDayData,
@@ -196,6 +212,7 @@ function TodayViewReady({
 
   useEffect(() => {
     if (
+      isPartnerView ||
       !checkinParam ||
       handledCheckinRef.current === checkinParam ||
       !dataLoaded
@@ -229,6 +246,7 @@ function TodayViewReady({
       }
     }
   }, [
+    isPartnerView,
     checkinParam,
     dataLoaded,
     blocks,
@@ -241,6 +259,7 @@ function TodayViewReady({
 
   useEffect(() => {
     if (
+      isPartnerView ||
       !routineParam ||
       handledRoutineRef.current === routineParam ||
       !dataLoaded
@@ -268,6 +287,7 @@ function TodayViewReady({
       );
     }
   }, [
+    isPartnerView,
     routineParam,
     dataLoaded,
     today,
@@ -336,7 +356,7 @@ function TodayViewReady({
         goToDay(addDays(viewDate, 1));
       } else if (e.key === 't' || e.key === 'T') {
         goToDay(today);
-      } else if ((e.key === 'l' || e.key === 'L') && viewDate <= today) {
+      } else if (!isPartnerView && (e.key === 'l' || e.key === 'L') && viewDate <= today) {
         e.preventDefault();
         promptLogTime();
       }
@@ -344,7 +364,7 @@ function TodayViewReady({
 
     document.addEventListener('keydown', onKeydown);
     return () => document.removeEventListener('keydown', onKeydown);
-  }, [viewDate, today, goToDay, promptLogTime]);
+  }, [viewDate, today, goToDay, promptLogTime, isPartnerView]);
 
   const handleLogUntrackedGap = useCallback(
     (gap: FreeGap, prefill?: { start: number; end: number }) => {
@@ -678,14 +698,16 @@ function TodayViewReady({
     });
 
   const currentHourIST = istHour(now);
-  const showMorningCard = shouldShowMorningCard({
-    viewDate,
-    currentDate: today,
-    currentHourIST,
-    hasSleepLog: Boolean(sleepSummary?.today_log),
-    top3Count: pinnedTasks.length,
-    isDismissed: morningDismissed,
-  });
+  const showMorningCard =
+    !isPartnerView &&
+    shouldShowMorningCard({
+      viewDate,
+      currentDate: today,
+      currentHourIST,
+      hasSleepLog: Boolean(sleepSummary?.today_log),
+      top3Count: pinnedTasks.length,
+      isDismissed: morningDismissed,
+    });
 
   const handleDismissMorning = () => {
     if (typeof window !== 'undefined') {
@@ -789,7 +811,17 @@ function TodayViewReady({
         onGoToDay={goToDay}
         onPlanBlock={() => promptCreateBlock()}
         onLogTime={() => promptLogTime()}
+        readOnly={isPartnerView}
       />
+
+      {partner && !isPartnerView && viewDate === today ? (
+        <PartnerNowChip
+          partnerLabel={partnerLabel}
+          today={today}
+          now={now}
+          onOpenPartnerView={() => setView('partner')}
+        />
+      ) : null}
 
       <div className="today-grid">
         {showMorningCard ? (
@@ -827,15 +859,18 @@ function TodayViewReady({
           <TopThreeCard
             viewDate={viewDate}
             tasks={pinnedTasks}
+            readOnly={isPartnerView}
             onToggleDone={handleToggleTaskDone}
             onPlanTask={handlePlanTask}
             onOpenPickModal={handleOpenPickTasks}
           />
         </div>
 
-        <div className="area-reminder" id="reminder-prompt-wrapper">
-          <ReminderPromptCard />
-        </div>
+        {!isPartnerView ? (
+          <div className="area-reminder" id="reminder-prompt-wrapper">
+            <ReminderPromptCard />
+          </div>
+        ) : null}
 
         {hasDueTasks ? (
           <div className="area-due" id="due-tasks-wrapper">
@@ -844,6 +879,7 @@ function TodayViewReady({
               currentDate={today}
               tasks={openTasks}
               pinnedTaskIds={pinnedTaskIds}
+              readOnly={isPartnerView}
               onToggleDone={handleToggleTaskDone}
               onPlanTask={handlePlanTask}
               onDueTomorrow={handleTaskDueTomorrow}
@@ -860,6 +896,7 @@ function TodayViewReady({
             habits={habits}
             settings={daySettings}
             sleepSummary={sleepSummary}
+            readOnly={isPartnerView}
             onOpenSleepModal={openSleepModal}
           />
         </div>
@@ -868,6 +905,7 @@ function TodayViewReady({
           <HabitsWidget
             habits={habits}
             viewIsFuture={viewDate > today}
+            readOnly={isPartnerView}
             onToggleHabit={handleToggleHabit}
             onManageHabits={openManageHabitsModal}
           />
@@ -886,6 +924,7 @@ function TodayViewReady({
                 blocks={blocks}
                 settings={daySettings}
                 openBlockIds={openBlockIds}
+                readOnly={isPartnerView}
                 onToggleBlockOpen={toggleBlockOpen}
                 onBlockAction={handleBlockAction}
                 onPlanInGap={(gap, atMin) => {
@@ -905,6 +944,7 @@ function TodayViewReady({
                 blocks={blocks}
                 settings={daySettings}
                 openBlockIds={openBlockIds}
+                readOnly={isPartnerView}
                 onToggleBlockOpen={toggleBlockOpen}
                 onBlockAction={handleBlockAction}
                 onPlanBlock={() => promptCreateBlock()}
@@ -921,25 +961,27 @@ function TodayViewReady({
           </div>
         </div>
 
-        <div className="area-debt" id="debt-container">
-          <DebtCard
-            viewDate={viewDate}
-            debtBlocks={debt.blocks}
-            onResolveEarlier={() => {
-              openModal(
-                <DebtDrawer
-                  debtBlocks={debt.blocks}
-                  overdueTasks={overdueTasks}
-                  onClose={closeModal}
-                  onResolve={(block, action) => {
-                    handleBlockAction(block, action);
-                  }}
-                  onTaskResolved={loadDayData}
-                />
-              );
-            }}
-          />
-        </div>
+        {!isPartnerView ? (
+          <div className="area-debt" id="debt-container">
+            <DebtCard
+              viewDate={viewDate}
+              debtBlocks={debt.blocks}
+              onResolveEarlier={() => {
+                openModal(
+                  <DebtDrawer
+                    debtBlocks={debt.blocks}
+                    overdueTasks={overdueTasks}
+                    onClose={closeModal}
+                    onResolve={(block, action) => {
+                      handleBlockAction(block, action);
+                    }}
+                    onTaskResolved={loadDayData}
+                  />
+                );
+              }}
+            />
+          </div>
+        ) : null}
 
         <div className="area-close" id="day-close-container">
           <DayCloseCard
@@ -948,6 +990,7 @@ function TodayViewReady({
             blocks={blocks}
             settings={daySettings}
             review={todayReview}
+            readOnly={isPartnerView}
             onOpenCloseDay={openCloseDayModal}
             onOpenEveningRoutine={handleOpenEveningRoutine}
           />

@@ -7,8 +7,9 @@ import { Icon } from '@/components/Icon';
 interface HabitsWidgetProps {
   habits: Habit[];
   viewIsFuture: boolean;
-  onToggleHabit: (habit: Habit) => void;
-  onManageHabits: () => void;
+  onToggleHabit?: (habit: Habit) => void;
+  onManageHabits?: () => void;
+  readOnly?: boolean;
 }
 
 export function HabitsWidget({
@@ -16,21 +17,24 @@ export function HabitsWidget({
   viewIsFuture,
   onToggleHabit,
   onManageHabits,
+  readOnly = false,
 }: HabitsWidgetProps) {
   return (
     <div className="habits">
       <div className="habits-head">
         <h2 className="section-title">Habits</h2>
-        <button
-          type="button"
-          className="btn-icon"
-          id="btn-manage-habits"
-          title="Manage habits"
-          aria-label="Manage habits"
-          onClick={onManageHabits}
-        >
-          <Icon name="settings" size={16} />
-        </button>
+        {!readOnly && onManageHabits ? (
+          <button
+            type="button"
+            className="btn-icon"
+            id="btn-manage-habits"
+            title="Manage habits"
+            aria-label="Manage habits"
+            onClick={onManageHabits}
+          >
+            <Icon name="settings" size={16} />
+          </button>
+        ) : null}
       </div>
 
       <div className="habit-chips">
@@ -54,13 +58,16 @@ export function HabitsWidget({
                 className={`habit-chip ${h.done ? 'is-done' : ''}`}
                 data-id={h.id}
                 aria-pressed={h.done}
-                disabled={viewIsFuture}
+                disabled={readOnly || viewIsFuture}
+                style={readOnly ? { cursor: 'default' } : undefined}
                 title={
-                  viewIsFuture
+                  readOnly
+                    ? undefined
+                    : viewIsFuture
                     ? 'Habits can only be marked on or after the day'
                     : undefined
                 }
-                onClick={() => onToggleHabit(h)}
+                onClick={readOnly ? undefined : () => onToggleHabit?.(h)}
               >
                 <span className="habit-check">
                   <Icon

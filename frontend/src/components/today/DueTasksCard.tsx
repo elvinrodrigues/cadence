@@ -11,9 +11,10 @@ interface DueTasksCardProps {
   currentDate: string;
   tasks: Task[];
   pinnedTaskIds: Set<number>;
-  onToggleDone: (task: Task) => void;
-  onPlanTask: (task: Task) => void;
+  onToggleDone?: (task: Task) => void;
+  onPlanTask?: (task: Task) => void;
   onDueTomorrow?: (task: Task) => void;
+  readOnly?: boolean;
 }
 
 export function DueTasksCard({
@@ -24,6 +25,7 @@ export function DueTasksCard({
   onToggleDone,
   onPlanTask,
   onDueTomorrow,
+  readOnly = false,
 }: DueTasksCardProps) {
   // Hidden when viewed day is in the past
   if (viewDate < currentDate) {
@@ -76,7 +78,9 @@ export function DueTasksCard({
                 type="button"
                 className="task-round-check"
                 aria-label="Mark done"
-                onClick={() => onToggleDone(task)}
+                disabled={readOnly}
+                style={readOnly ? { cursor: 'default' } : undefined}
+                onClick={readOnly ? undefined : () => onToggleDone?.(task)}
               >
                 <Icon name="circle" size={14} />
               </button>
@@ -130,26 +134,30 @@ export function DueTasksCard({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                {onDueTomorrow ? (
-                  <button
-                    type="button"
-                    className="action-btn btn-sm"
-                    style={{ padding: '0 8px', height: '24px', fontSize: '11px' }}
-                    onClick={() => onDueTomorrow(task)}
-                  >
-                    Due tomorrow
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  style={{ padding: '0 8px', height: '24px', fontSize: '11px' }}
-                  onClick={() => onPlanTask(task)}
-                >
-                  Plan
-                </button>
-              </div>
+              {!readOnly ? (
+                <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                  {onDueTomorrow ? (
+                    <button
+                      type="button"
+                      className="action-btn btn-sm"
+                      style={{ padding: '0 8px', height: '24px', fontSize: '11px' }}
+                      onClick={() => onDueTomorrow(task)}
+                    >
+                      Due tomorrow
+                    </button>
+                  ) : null}
+                  {onPlanTask ? (
+                    <button
+                      type="button"
+                      className="action-btn btn-sm"
+                      style={{ padding: '0 8px', height: '24px', fontSize: '11px' }}
+                      onClick={() => onPlanTask(task)}
+                    >
+                      Plan
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           );
         })}

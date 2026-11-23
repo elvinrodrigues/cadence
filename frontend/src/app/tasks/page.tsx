@@ -6,9 +6,11 @@ import { CreateBlockPayload, Task } from '@/lib/types';
 import { api, ApiError } from '@/lib/api';
 import { groupTasks, dueLabel, taskProgressLabel } from '@/lib/tasks';
 import { addDays, tomorrowOf, getTodayDateString } from '@/lib/timezone';
+import { displayTitle } from '@/lib/privacy';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
+import { useView } from '@/components/providers/ViewProvider';
 import { Icon } from '@/components/Icon';
 import { QuickTaskModal } from '@/components/modals/QuickTaskModal';
 import { TaskModal } from '@/components/modals/TaskModal';
@@ -18,6 +20,7 @@ export default function TasksPage() {
   const { today, categories, refreshDebt } = useAppData();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
+  const { view, isPartnerView } = useView();
 
   const [openTasks, setOpenTasks] = useState<Task[]>([]);
   const [doneTasks, setDoneTasks] = useState<Task[]>([]);
@@ -35,8 +38,8 @@ export default function TasksPage() {
   const loadData = useCallback(async () => {
     try {
       const [open, done] = await Promise.all([
-        api.getTasks({ status: 'open' }),
-        api.getTasks({ status: 'done' }),
+        api.getTasks({ status: 'open' }, view),
+        api.getTasks({ status: 'done' }, view),
       ]);
       setOpenTasks(open || []);
       setDoneTasks((done || []).slice(0, 20));
@@ -46,17 +49,17 @@ export default function TasksPage() {
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [view, showToast]);
 
   const loadDropped = useCallback(async () => {
     try {
-      const dropped = await api.getTasks({ status: 'dropped' });
+      const dropped = await api.getTasks({ status: 'dropped' }, view);
       setDroppedTasks(dropped || []);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return;
       showToast('Failed to load dropped tasks', 'error');
     }
-  }, [showToast]);
+  }, [view, showToast]);
 
   useEffect(() => {
     loadData();
@@ -296,14 +299,16 @@ export default function TasksPage() {
             {openTasks.length} open task{openTasks.length === 1 ? '' : 's'}
           </span>
         </div>
-        <button
-          type="button"
-          id="add-task-btn"
-          className="btn-primary"
-          onClick={openQuickModal}
-        >
-          <Icon name="plus" /> Add task
-        </button>
+        {!isPartnerView ? (
+          <button
+            type="button"
+            id="add-task-btn"
+            className="btn-primary"
+            onClick={openQuickModal}
+          >
+            <Icon name="plus" /> Add task
+          </button>
+        ) : null}
       </div>
 
       {loading ? (
@@ -314,9 +319,11 @@ export default function TasksPage() {
         <div className="empty-state">
           <div className="empty-title">All caught up</div>
           <div className="empty-desc">No open tasks right now.</div>
-          <button type="button" className="btn-primary btn-sm" onClick={openQuickModal}>
-            <Icon name="plus" /> Add task
-          </button>
+          {!isPartnerView ? (
+            <button type="button" className="btn-primary btn-sm" onClick={openQuickModal}>
+              <Icon name="plus" /> Add task
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="tasks-groups-container">
@@ -394,8 +401,10 @@ export default function TasksPage() {
                             <button
                               type="button"
                               className="task-round-check"
-                              aria-label="Mark done"
-                              onClick={() => handleToggleComplete(task)}
+                              aria-label={isPartnerView ? 'Task status' : 'Mark done'}
+                              disabled={isPartnerView}
+                              style={isPartnerView ? { cursor: 'default' } : undefined}
+                              onClick={isPartnerView ? undefined : () => handleToggleComplete(task)}
                             >
                               <Icon name={isCompleting ? 'check' : 'circle'} size={16} />
                             </button>
@@ -422,7 +431,7 @@ export default function TasksPage() {
                                     !
                                   </span>
                                 ) : null}
-                                {task.title}
+                                {displayTitle(task)}
                               </div>
 
                               <div
@@ -485,114 +494,116 @@ export default function TasksPage() {
                             </div>
                           </div>
 
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                            }}
-                          >
-                            <button
-                              type="button"
-                              className={`btn-icon ${isPinnedToday ? 'active' : ''}`}
-                              title={
-                                isPinnedToday
-                                  ? "Unpin from today's top 3"
-                                  : "Pin to today's top 3"
-                              }
-                              aria-label="Pin to today"
-                              onClick={() => handleTogglePinToday(task)}
+                          {!isPartnerView ? (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
                             >
-                              <Icon
-                                name={isPinnedToday ? 'starFilled' : 'star'}
-                                size={16}
-                              />
-                            </button>
-
-                            <button
-                              type="button"
-                              className="action-btn btn-sm"
-                              onClick={() => openPlanModal(task)}
-                            >
-                              Plan
-                            </button>
-
-                            <div style={{ position: 'relative' }}>
                               <button
                                 type="button"
-                                className="btn-icon"
-                                aria-label="Task options"
-                                onClick={() =>
-                                  setMenuTaskId(
-                                    menuTaskId === task.id ? null : task.id
-                                  )
+                                className={`btn-icon ${isPinnedToday ? 'active' : ''}`}
+                                title={
+                                  isPinnedToday
+                                    ? "Unpin from today's top 3"
+                                    : "Pin to today's top 3"
                                 }
+                                aria-label="Pin to today"
+                                onClick={() => handleTogglePinToday(task)}
                               >
-                                <Icon name="moreHorizontal" size={16} />
+                                <Icon
+                                  name={isPinnedToday ? 'starFilled' : 'star'}
+                                  size={16}
+                                />
                               </button>
 
-                              {menuTaskId === task.id ? (
-                                <div
-                                  ref={menuRef}
-                                  className="tasks-dropdown-menu"
-                                  style={{
-                                    position: 'absolute',
-                                    right: 0,
-                                    top: '100%',
-                                    zIndex: 20,
-                                    background: 'var(--surface)',
-                                    border: '1px solid var(--border-strong)',
-                                    borderRadius: 'var(--radius-sm)',
-                                    boxShadow: 'var(--shadow-pop)',
-                                    padding: '4px',
-                                    minWidth: '150px',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '2px',
-                                  }}
+                              <button
+                                type="button"
+                                className="action-btn btn-sm"
+                                onClick={() => openPlanModal(task)}
+                              >
+                                Plan
+                              </button>
+
+                              <div style={{ position: 'relative' }}>
+                                <button
+                                  type="button"
+                                  className="btn-icon"
+                                  aria-label="Task options"
+                                  onClick={() =>
+                                    setMenuTaskId(
+                                      menuTaskId === task.id ? null : task.id
+                                    )
+                                  }
                                 >
-                                  <button
-                                    type="button"
-                                    className="menu-item-btn"
-                                    onClick={() => {
-                                      setMenuTaskId(null);
-                                      openEditModal(task);
+                                  <Icon name="moreHorizontal" size={16} />
+                                </button>
+
+                                {menuTaskId === task.id ? (
+                                  <div
+                                    ref={menuRef}
+                                    className="tasks-dropdown-menu"
+                                    style={{
+                                      position: 'absolute',
+                                      right: 0,
+                                      top: '100%',
+                                      zIndex: 20,
+                                      background: 'var(--surface)',
+                                      border: '1px solid var(--border-strong)',
+                                      borderRadius: 'var(--radius-sm)',
+                                      boxShadow: 'var(--shadow-pop)',
+                                      padding: '4px',
+                                      minWidth: '150px',
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: '2px',
                                     }}
                                   >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="menu-item-btn"
-                                    onClick={() => handleSetDueTomorrow(task)}
-                                  >
-                                    Due tomorrow
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="menu-item-btn"
-                                    onClick={() => handlePinTomorrow(task)}
-                                  >
-                                    Pin to tomorrow
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="menu-item-btn"
-                                    onClick={() => handleDrop(task)}
-                                  >
-                                    Drop
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="menu-item-btn is-danger"
-                                    onClick={() => handleDelete(task)}
-                                  >
-                                    Delete
-                                  </button>
-                                </div>
-                              ) : null}
+                                    <button
+                                      type="button"
+                                      className="menu-item-btn"
+                                      onClick={() => {
+                                        setMenuTaskId(null);
+                                        openEditModal(task);
+                                      }}
+                                    >
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="menu-item-btn"
+                                      onClick={() => handleSetDueTomorrow(task)}
+                                    >
+                                      Due tomorrow
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="menu-item-btn"
+                                      onClick={() => handlePinTomorrow(task)}
+                                    >
+                                      Pin to tomorrow
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="menu-item-btn"
+                                      onClick={() => handleDrop(task)}
+                                    >
+                                      Drop
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="menu-item-btn is-danger"
+                                      onClick={() => handleDelete(task)}
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
                             </div>
-                          </div>
+                          ) : null}
                         </div>
 
                         {hasBlocksError ? (
@@ -678,15 +689,17 @@ export default function TasksPage() {
                 style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}
               >
                 <div className="list-row-main" style={{ textDecoration: 'line-through', color: 'var(--text-3)' }}>
-                  {t.title}
+                  {displayTitle(t)}
                 </div>
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  onClick={() => handleReopen(t)}
-                >
-                  Undo
-                </button>
+                {!isPartnerView ? (
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    onClick={() => handleReopen(t)}
+                  >
+                    Undo
+                  </button>
+                ) : null}
               </div>
             ))
           )}
@@ -725,15 +738,17 @@ export default function TasksPage() {
                   style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}
                 >
                   <div className="list-row-main" style={{ color: 'var(--text-3)' }}>
-                    {t.title}
+                    {displayTitle(t)}
                   </div>
-                  <button
-                    type="button"
-                    className="action-btn btn-sm"
-                    onClick={() => handleReopen(t)}
-                  >
-                    Reopen
-                  </button>
+                  {!isPartnerView ? (
+                    <button
+                      type="button"
+                      className="action-btn btn-sm"
+                      onClick={() => handleReopen(t)}
+                    >
+                      Reopen
+                    </button>
+                  ) : null}
                 </div>
               ))
             )}
@@ -742,15 +757,17 @@ export default function TasksPage() {
       </div>
 
       {/* Floating round + button for phone */}
-      <button
-        type="button"
-        id="tasks-floating-add-btn"
-        className="floating-add-btn"
-        aria-label="Add task"
-        onClick={openQuickModal}
-      >
-        <Icon name="plus" size={24} />
-      </button>
+      {!isPartnerView ? (
+        <button
+          type="button"
+          id="tasks-floating-add-btn"
+          className="floating-add-btn"
+          aria-label="Add task"
+          onClick={openQuickModal}
+        >
+          <Icon name="plus" size={24} />
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -26,9 +26,10 @@ interface TimelineGridProps {
   settings: Settings;
   openBlockIds: Set<number>;
   onToggleBlockOpen: (id: number) => void;
-  onBlockAction: (block: Block, action: string) => void;
-  onPlanInGap: (gap: FreeGap, atMin?: number) => void;
-  onLogTimeInGap: (gap: FreeGap, prefill?: { start: number; end: number }) => void;
+  onBlockAction?: (block: Block, action: string) => void;
+  onPlanInGap?: (gap: FreeGap, atMin?: number) => void;
+  onLogTimeInGap?: (gap: FreeGap, prefill?: { start: number; end: number }) => void;
+  readOnly?: boolean;
 }
 
 function nextPlannedId(blocks: Block[], now: number): number | null {
@@ -55,6 +56,7 @@ export function TimelineGrid({
   onBlockAction,
   onPlanInGap,
   onLogTimeInGap,
+  readOnly = false,
 }: TimelineGridProps) {
   const laneRef = useRef<HTMLDivElement | null>(null);
   const [ghostSlot, setGhostSlot] = useState<{
@@ -93,22 +95,24 @@ export function TimelineGrid({
     return startHour * 60 + ((clientY - rect.top) / hourH) * 60;
   };
 
-  // Untracked gaps in elapsed window (minGap 15)
+  // Untracked gaps in elapsed window (minGap 15) - none in readOnly
   const elapsed = elapsedAwakeWindow(viewDate, currentDate, nowMin, settings);
   const untracked =
-    elapsed && elapsed.end > elapsed.start
+    !readOnly && elapsed && elapsed.end > elapsed.start
       ? untrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
       : [];
 
-  // Future free slots
+  // Future free slots - none in readOnly
   let futureGaps: FreeGap[] = [];
-  if (viewDate === currentDate) {
-    const fromGap = Math.max(wake, ceilTo(nowMin, 15));
-    if (fromGap < bed) {
-      futureGaps = freeGaps(viewDate, sortedBlocks, fromGap, bed, 45);
+  if (!readOnly) {
+    if (viewDate === currentDate) {
+      const fromGap = Math.max(wake, ceilTo(nowMin, 15));
+      if (fromGap < bed) {
+        futureGaps = freeGaps(viewDate, sortedBlocks, fromGap, bed, 45);
+      }
+    } else if (viewDate > currentDate) {
+      futureGaps = freeGaps(viewDate, sortedBlocks, wake, bed, 45);
     }
-  } else if (viewDate > currentDate) {
-    futureGaps = freeGaps(viewDate, sortedBlocks, wake, bed, 45);
   }
 
   const lanes = assignLanes(viewDate, sortedBlocks);
@@ -142,7 +146,7 @@ export function TimelineGrid({
               aria-label={label}
               onClick={() => {
                 const prefill = logPrefill(gap.start, gap.end, nowMin);
-                onLogTimeInGap(gap, prefill);
+                onLogTimeInGap?.(gap, prefill);
               }}
             >
               {label}
@@ -179,7 +183,7 @@ export function TimelineGrid({
                 setHoveringGapStart(null);
               }}
               onClick={(e) => {
-                onPlanInGap(
+                onPlanInGap?.(
                   gap,
                   e.detail ? minuteAt(e.clientY) : gap.start
                 );
@@ -229,6 +233,7 @@ export function TimelineGrid({
               now={now}
               isNext={b.id === nextId}
               isOpen={openBlockIds.has(b.id)}
+              readOnly={readOnly}
               extraClass={cls.join(' ')}
               style={
                 {

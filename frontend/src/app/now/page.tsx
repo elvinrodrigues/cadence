@@ -8,11 +8,13 @@ import { formatTimeRange } from '@/lib/timezone';
 import { blockMinutes, formatSpan } from '@/lib/today-layout';
 import { isRunning, elapsedMs, formatClock } from '@/lib/actual';
 import { useAppData } from '@/components/providers/AppDataProvider';
+import { useView } from '@/components/providers/ViewProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
 import { createInFlight } from '@/lib/inflight';
 import { Icon } from '@/components/Icon';
+import { displayTitle } from '@/lib/privacy';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { LogTimeModal } from '@/components/modals/LogTimeModal';
 import { PickTasksModal } from '@/components/modals/PickTasksModal';
@@ -20,6 +22,7 @@ import { PickTasksModal } from '@/components/modals/PickTasksModal';
 export default function NowPage() {
   const { today, now, runningBlock, categories, refreshDebt, refreshRunning } =
     useAppData();
+  const { view, isPartnerView } = useView();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
 
@@ -32,8 +35,8 @@ export default function NowPage() {
     if (!today) return;
     try {
       const [b, p] = await Promise.all([
-        api.getBlocksForDate(today),
-        api.getTasks({ focus_date: today }).catch(() => []),
+        api.getBlocksForDate(today, view),
+        api.getTasks({ focus_date: today }, view).catch(() => []),
       ]);
       setBlocks(b || []);
       setPinnedTasks(p || []);
@@ -43,7 +46,7 @@ export default function NowPage() {
       console.warn('Failed to load now data:', err);
       setLoading(false);
     }
-  }, [today]);
+  }, [today, view]);
 
   useEffect(() => {
     loadData();
@@ -58,29 +61,34 @@ export default function NowPage() {
   // 2. else current planned block today
   // 3. else next planned block today
   let focusBlock: Block | null = null;
-  if (runningBlock) {
+  if (!isPartnerView && runningBlock) {
     focusBlock =
       blocks.find((b) => b.id === runningBlock.id) || runningBlock;
   } else {
-    const current = blocks.find(
-      (b) =>
-        b.kind === 'planned' &&
-        b.status === 'planned' &&
-        Date.parse(b.start_at) <= now &&
-        now < Date.parse(b.end_at)
-    );
-    if (current) {
-      focusBlock = current;
+    const running = blocks.find((b) => isRunning(b));
+    if (running) {
+      focusBlock = running;
     } else {
-      const upcoming = blocks
-        .filter(
-          (b) =>
-            b.kind === 'planned' &&
-            b.status === 'planned' &&
-            Date.parse(b.start_at) > now
-        )
-        .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
-      focusBlock = upcoming[0] || null;
+      const current = blocks.find(
+        (b) =>
+          b.kind === 'planned' &&
+          b.status === 'planned' &&
+          Date.parse(b.start_at) <= now &&
+          now < Date.parse(b.end_at)
+      );
+      if (current) {
+        focusBlock = current;
+      } else {
+        const upcoming = blocks
+          .filter(
+            (b) =>
+              b.kind === 'planned' &&
+              b.status === 'planned' &&
+              Date.parse(b.start_at) > now
+          )
+          .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+        focusBlock = upcoming[0] || null;
+      }
     }
   }
 
@@ -213,11 +221,7 @@ export default function NowPage() {
     }
   }
 
-  const focusTitle = focusBlock
-    ? focusBlock.category_private
-      ? focusBlock.category_name || 'Private'
-      : focusBlock.title
-    : '';
+  const focusTitle = focusBlock ? displayTitle(focusBlock) : '';
 
   return (
     <div className="sub-view now-view" style={{ maxWidth: '640px', margin: '0 auto', padding: '16px 0 40px' }}>
@@ -332,62 +336,64 @@ export default function NowPage() {
           </div>
 
           {/* Actions */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {focusIsRunning ? (
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ height: '38px', minWidth: '90px' }}
-                onClick={() => handleBlockAction(focusBlock, 'stop')}
-              >
-                <Icon name="stop" size={16} /> Stop
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ height: '38px', minWidth: '90px' }}
-                onClick={() => handleBlockAction(focusBlock, 'start')}
-              >
-                <Icon name="play" size={16} /> Start
-              </button>
-            )}
+          {!isPartnerView ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {focusIsRunning ? (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ height: '38px', minWidth: '90px' }}
+                  onClick={() => handleBlockAction(focusBlock, 'stop')}
+                >
+                  <Icon name="stop" size={16} /> Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ height: '38px', minWidth: '90px' }}
+                  onClick={() => handleBlockAction(focusBlock, 'start')}
+                >
+                  <Icon name="play" size={16} /> Start
+                </button>
+              )}
 
-            <button
-              type="button"
-              className="action-btn"
-              style={{ height: '38px' }}
-              onClick={() => handleBlockAction(focusBlock, 'done')}
-            >
-              <Icon name="check" size={16} /> Done
-            </button>
-            <button
-              type="button"
-              className="action-btn"
-              style={{ height: '38px' }}
-              onClick={() => handleBlockAction(focusBlock, 'partial')}
-            >
-              Partial
-            </button>
-            <button
-              type="button"
-              className="action-btn"
-              style={{ height: '38px' }}
-              onClick={() => handleBlockAction(focusBlock, 'skip')}
-            >
-              Skip
-            </button>
-            {!focusIsRunning ? (
               <button
                 type="button"
                 className="action-btn"
                 style={{ height: '38px' }}
-                onClick={() => handleBlockAction(focusBlock, 'push-tomorrow')}
+                onClick={() => handleBlockAction(focusBlock, 'done')}
               >
-                Push to tomorrow
+                <Icon name="check" size={16} /> Done
               </button>
-            ) : null}
-          </div>
+              <button
+                type="button"
+                className="action-btn"
+                style={{ height: '38px' }}
+                onClick={() => handleBlockAction(focusBlock, 'partial')}
+              >
+                Partial
+              </button>
+              <button
+                type="button"
+                className="action-btn"
+                style={{ height: '38px' }}
+                onClick={() => handleBlockAction(focusBlock, 'skip')}
+              >
+                Skip
+              </button>
+              {!focusIsRunning ? (
+                <button
+                  type="button"
+                  className="action-btn"
+                  style={{ height: '38px' }}
+                  onClick={() => handleBlockAction(focusBlock, 'push-tomorrow')}
+                >
+                  Push to tomorrow
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : (
         <div
@@ -404,14 +410,16 @@ export default function NowPage() {
           <p className="empty-desc" style={{ marginBottom: '18px' }}>
             Plan a focus block for today or record time you already worked.
           </p>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '8px' }}>
-            <button type="button" className="btn-primary" onClick={promptCreateBlock}>
-              <Icon name="plus" size={14} /> Plan block
-            </button>
-            <button type="button" className="action-btn" onClick={promptLogTime}>
-              <Icon name="clock" size={14} /> Log time
-            </button>
-          </div>
+          {!isPartnerView ? (
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '8px' }}>
+              <button type="button" className="btn-primary" onClick={promptCreateBlock}>
+                <Icon name="plus" size={14} /> Plan block
+              </button>
+              <button type="button" className="action-btn" onClick={promptLogTime}>
+                <Icon name="clock" size={14} /> Log time
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -453,7 +461,7 @@ export default function NowPage() {
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {b.category_private ? b.category_name || 'Private' : b.title}
+                    {displayTitle(b)}
                   </span>
                 </div>
                 <span
@@ -478,7 +486,7 @@ export default function NowPage() {
           <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-2)' }}>
             Top 3 today
           </h3>
-          {pinnedTasks.length < 3 ? (
+          {!isPartnerView && pinnedTasks.length < 3 ? (
             <button
               type="button"
               className="action-btn btn-sm"
@@ -492,22 +500,22 @@ export default function NowPage() {
         {pinnedTasks.length === 0 ? (
           <div style={{ fontSize: '13px', color: 'var(--text-3)', padding: '6px 0' }}>
             No top priorities picked for today.{' '}
-            <button
-              type="button"
-              className="btn-ghost"
-              style={{ display: 'inline', padding: 0, color: 'var(--accent-text)', textDecoration: 'underline' }}
-              onClick={promptPickTasks}
-            >
-              Pick a task
-            </button>
+            {!isPartnerView ? (
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ display: 'inline', padding: 0, color: 'var(--accent-text)', textDecoration: 'underline' }}
+                onClick={promptPickTasks}
+              >
+                Pick a task
+              </button>
+            ) : null}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             {pinnedTasks.map((task) => {
               const isDone = task.status === 'done';
-              const displayTitle = task.category_private
-                ? task.category_name || 'Private'
-                : task.title;
+              const title = displayTitle(task);
 
               return (
                 <div
@@ -526,7 +534,9 @@ export default function NowPage() {
                   <button
                     type="button"
                     className={`task-round-check ${isDone ? 'is-checked' : ''}`}
-                    onClick={() => handleToggleTask(task)}
+                    disabled={isPartnerView}
+                    style={isPartnerView ? { cursor: 'default' } : undefined}
+                    onClick={isPartnerView ? undefined : () => handleToggleTask(task)}
                   >
                     <Icon name={isDone ? 'check' : 'circle'} size={14} />
                   </button>
@@ -553,7 +563,7 @@ export default function NowPage() {
                         !
                       </span>
                     ) : null}
-                    {displayTitle}
+                    {title}
                   </span>
                 </div>
               );

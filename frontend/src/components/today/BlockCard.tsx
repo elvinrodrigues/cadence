@@ -21,7 +21,8 @@ interface BlockCardProps {
   extraClass?: string;
   style?: React.CSSProperties;
   onToggleOpen: () => void;
-  onAction: (block: Block, action: string) => void;
+  onAction?: (block: Block, action: string) => void;
+  readOnly?: boolean;
 }
 
 export function BlockCard({
@@ -33,6 +34,7 @@ export function BlockCard({
   style,
   onToggleOpen,
   onAction,
+  readOnly = false,
 }: BlockCardProps) {
   const st = blockState(block, now);
   const mins = blockMinutes(block);
@@ -152,6 +154,7 @@ export function BlockCard({
 
   const handleActionClick = (e: React.MouseEvent, action: string) => {
     e.stopPropagation();
+    if (readOnly || !onAction) return;
     onAction(block, action);
   };
 
@@ -223,135 +226,137 @@ export function BlockCard({
           {w}
         </div>
       ))}
-      <div className="bcard-actions">
-        {isLogged ? (
-          <>
-            <button
-              type="button"
-              className="action-btn btn-sm"
-              data-action="edit"
-              onClick={(e) => handleActionClick(e, 'edit')}
-            >
-              <Icon name="edit" size={14} /> Edit
-            </button>
-            <span className="spacer" />
-            <button
-              type="button"
-              className="btn-icon"
-              data-action="delete"
-              title="Delete block"
-              aria-label="Delete block"
-              onClick={(e) => handleActionClick(e, 'delete')}
-            >
-              <Icon name="trash" size={16} />
-            </button>
-          </>
-        ) : (
-          <>
-            {running ? (
-              <button
-                type="button"
-                className="btn-primary btn-sm"
-                data-action="stop"
-                onClick={(e) => handleActionClick(e, 'stop')}
-              >
-                <Icon name="stop" size={14} /> Stop
-              </button>
-            ) : canStart ? (
-              <button
-                type="button"
-                className="btn-primary btn-sm"
-                data-action="start"
-                onClick={(e) => handleActionClick(e, 'start')}
-              >
-                <Icon name="play" size={14} /> Start
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={`action-btn btn-sm ${block.status === 'done' ? 'active' : ''}`}
-              data-action="done"
-              aria-pressed={block.status === 'done'}
-              disabled={block.status === 'done'}
-              onClick={(e) => handleActionClick(e, 'done')}
-            >
-              <Icon name="check" size={14} /> Done
-            </button>
-            <button
-              type="button"
-              className={`action-btn btn-sm ${block.status === 'partial' ? 'active' : ''}`}
-              data-action="partial"
-              aria-pressed={block.status === 'partial'}
-              disabled={block.status === 'partial'}
-              onClick={(e) => handleActionClick(e, 'partial')}
-            >
-              Partial
-            </button>
-            <button
-              type="button"
-              className={`action-btn btn-sm ${block.status === 'skipped' ? 'active' : ''}`}
-              data-action="skip"
-              aria-pressed={block.status === 'skipped'}
-              disabled={block.status === 'skipped'}
-              onClick={(e) => handleActionClick(e, 'skip')}
-            >
-              Skip
-            </button>
-            {!resolved ? (
-              <>
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  data-action="push-tomorrow"
-                  onClick={(e) => handleActionClick(e, 'push-tomorrow')}
-                >
-                  Push to tomorrow
-                </button>
-                <button
-                  type="button"
-                  className="action-btn btn-sm"
-                  data-action="move"
-                  onClick={(e) => handleActionClick(e, 'move')}
-                >
-                  Move <Icon name="arrowRight" size={14} />
-                </button>
-              </>
-            ) : (
+      {!readOnly ? (
+        <div className="bcard-actions">
+          {isLogged ? (
+            <>
               <button
                 type="button"
                 className="action-btn btn-sm"
-                data-action="undo"
-                onClick={(e) => handleActionClick(e, 'undo')}
+                data-action="edit"
+                onClick={(e) => handleActionClick(e, 'edit')}
               >
-                Undo
+                <Icon name="edit" size={14} /> Edit
               </button>
-            )}
-            <button
-              type="button"
-              className="action-btn btn-sm"
-              data-action="edit"
-              onClick={(e) => handleActionClick(e, 'edit')}
-            >
-              <Icon name="edit" size={14} /> Edit
-            </button>
-            {canDeleteBlock(block, now) ? (
-              <>
-                <span className="spacer" />
+              <span className="spacer" />
+              <button
+                type="button"
+                className="btn-icon"
+                data-action="delete"
+                title="Delete block"
+                aria-label="Delete block"
+                onClick={(e) => handleActionClick(e, 'delete')}
+              >
+                <Icon name="trash" size={16} />
+              </button>
+            </>
+          ) : (
+            <>
+              {running ? (
                 <button
                   type="button"
-                  className="btn-icon"
-                  data-action="delete"
-                  title="Delete block"
-                  aria-label="Delete block"
-                  onClick={(e) => handleActionClick(e, 'delete')}
+                  className="btn-primary btn-sm"
+                  data-action="stop"
+                  onClick={(e) => handleActionClick(e, 'stop')}
                 >
-                  <Icon name="trash" size={16} />
+                  <Icon name="stop" size={14} /> Stop
                 </button>
-              </>
-            ) : null}
-          </>
-        )}
-      </div>
+              ) : canStart ? (
+                <button
+                  type="button"
+                  className="btn-primary btn-sm"
+                  data-action="start"
+                  onClick={(e) => handleActionClick(e, 'start')}
+                >
+                  <Icon name="play" size={14} /> Start
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={`action-btn btn-sm ${block.status === 'done' ? 'active' : ''}`}
+                data-action="done"
+                aria-pressed={block.status === 'done'}
+                disabled={block.status === 'done'}
+                onClick={(e) => handleActionClick(e, 'done')}
+              >
+                <Icon name="check" size={14} /> Done
+              </button>
+              <button
+                type="button"
+                className={`action-btn btn-sm ${block.status === 'partial' ? 'active' : ''}`}
+                data-action="partial"
+                aria-pressed={block.status === 'partial'}
+                disabled={block.status === 'partial'}
+                onClick={(e) => handleActionClick(e, 'partial')}
+              >
+                Partial
+              </button>
+              <button
+                type="button"
+                className={`action-btn btn-sm ${block.status === 'skipped' ? 'active' : ''}`}
+                data-action="skip"
+                aria-pressed={block.status === 'skipped'}
+                disabled={block.status === 'skipped'}
+                onClick={(e) => handleActionClick(e, 'skip')}
+              >
+                Skip
+              </button>
+              {!resolved ? (
+                <>
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="push-tomorrow"
+                    onClick={(e) => handleActionClick(e, 'push-tomorrow')}
+                  >
+                    Push to tomorrow
+                  </button>
+                  <button
+                    type="button"
+                    className="action-btn btn-sm"
+                    data-action="move"
+                    onClick={(e) => handleActionClick(e, 'move')}
+                  >
+                    Move <Icon name="arrowRight" size={14} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="action-btn btn-sm"
+                  data-action="undo"
+                  onClick={(e) => handleActionClick(e, 'undo')}
+                >
+                  Undo
+                </button>
+              )}
+              <button
+                type="button"
+                className="action-btn btn-sm"
+                data-action="edit"
+                onClick={(e) => handleActionClick(e, 'edit')}
+              >
+                <Icon name="edit" size={14} /> Edit
+              </button>
+              {canDeleteBlock(block, now) ? (
+                <>
+                  <span className="spacer" />
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    data-action="delete"
+                    title="Delete block"
+                    aria-label="Delete block"
+                    onClick={(e) => handleActionClick(e, 'delete')}
+                  >
+                    <Icon name="trash" size={16} />
+                  </button>
+                </>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

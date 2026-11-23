@@ -11,8 +11,9 @@ interface DayCloseCardProps {
   blocks: Block[];
   settings: Settings;
   review: DailyReview | null;
-  onOpenCloseDay: () => void;
+  onOpenCloseDay?: () => void;
   onOpenEveningRoutine?: () => void;
+  readOnly?: boolean;
 }
 
 export function DayCloseCard({
@@ -23,6 +24,7 @@ export function DayCloseCard({
   review,
   onOpenCloseDay,
   onOpenEveningRoutine,
+  readOnly = false,
 }: DayCloseCardProps) {
   const isFuture = viewDate > currentDate;
   const isClosable =
@@ -71,7 +73,7 @@ export function DayCloseCard({
             {bits.join(' · ') || 'Review saved'}
           </div>
         </div>
-        {isClosable ? (
+        {isClosable && !readOnly && onOpenCloseDay ? (
           <button
             type="button"
             className="action-btn btn-sm"
@@ -103,14 +105,16 @@ export function DayCloseCard({
         </div>
         <div className="side-card-sub">{sub}</div>
       </div>
-      <button
-        type="button"
-        className="action-btn btn-sm"
-        id="btn-open-close-day"
-        onClick={onOpenEveningRoutine || onOpenCloseDay}
-      >
-        Close day
-      </button>
+      {!readOnly && (onOpenEveningRoutine || onOpenCloseDay) ? (
+        <button
+          type="button"
+          className="action-btn btn-sm"
+          id="btn-open-close-day"
+          onClick={onOpenEveningRoutine || onOpenCloseDay}
+        >
+          Close day
+        </button>
+      ) : null}
     </div>
   );
 }
