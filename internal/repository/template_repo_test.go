@@ -207,4 +207,50 @@ func TestDeleteGeneratedBlockAndReapply(t *testing.T) {
 	if len(blocksAfter) != 0 {
 		t.Fatalf("deleted template block must not reappear on re-apply; found %d blocks", len(blocksAfter))
 	}
+
+	// Another user's restore must not touch this user's deleted occurrence.
+	if n, err := templateRepo.RestoreSkipped(ctx, 9999, weekStartStr, nowUTC); err != nil || n != 0 {
+		t.Fatalf("restore for another user: restored %d, err %v", n, err)
+	}
+
+	// Applying by hand restores the deleted occurrence, once.
+	restored, err := templateRepo.RestoreSkipped(ctx, 1, weekStartStr, nowUTC)
+	if err != nil || restored != 1 {
+		t.Fatalf("expected 1 occurrence restored, got %d, err %v", restored, err)
+	}
+	again, err := templateRepo.ApplyTemplates(ctx, 1, weekStartStr, nowUTC)
+	if err != nil || again != 1 {
+		t.Fatalf("expected the restored occurrence to be recreated, got %d, err %v", again, err)
+	}
+}
+
+// TestRestoreSkippedKeepsPastOccurrences: restoring only affects today onwards, so a past
+// deleted occurrence stays recorded.
+func TestRestoreSkippedKeepsPastOccurrences(t *testing.T) {
+	pool, cleanup := setupIsolatedTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+	ctx := context.Background()
+	templateRepo := repository.NewTemplateRepository(pool)
+	tmpl := &models.Template{Title: "Gym", Weekdays: []int{1, 2, 3, 4, 5, 6, 7}, StartTime: "07:00", EndTime: "08:00", Active: true}
+	if err := templateRepo.Create(ctx, 1, tmpl); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 25, 6, 0, 0, 0, time.UTC) // Wed 25 Nov, 11:30 IST
+	for _, d := range []string{"2026-11-23", "2026-11-25", "2026-11-27"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO template_skips (template_id, template_date) VALUES ($1, $2::date)`, tmpl.ID, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := templateRepo.RestoreSkipped(ctx, 1, "2026-11-25", now)
+	if err != nil || n != 2 {
+		t.Fatalf("expected Wed and Fri restored, got %d, err %v", n, err)
+	}
+	var left int
+	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM template_skips WHERE template_date = '2026-11-23'`).Scan(&left)
+	if left != 1 {
+		t.Errorf("Monday's past skip should stay, found %d", left)
+	}
 }

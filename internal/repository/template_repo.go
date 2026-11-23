@@ -169,6 +169,29 @@ func (r *TemplateRepository) Delete(ctx context.Context, uid, id int64) error {
 	return tx.Commit(ctx)
 }
 
+// RestoreSkipped forgets this user's deleted template occurrences from today (IST) to the end
+// of the week containing weekStartKolkata, so applying templates by hand recreates them.
+// The automatic daily apply does not call this, so a deleted occurrence stays deleted there.
+func (r *TemplateRepository) RestoreSkipped(ctx context.Context, uid int64, weekStartKolkata string, nowUTC time.Time) (int64, error) {
+	parsedDate, err := time.ParseInLocation("2006-01-02", weekStartKolkata, timezone.KolkataLocation)
+	if err != nil {
+		return 0, fmt.Errorf("invalid week start date: %w", err)
+	}
+	monday := parsedDate.AddDate(0, 0, -(models.TimeWeekdayToCadenceDay(parsedDate.Weekday()) - 1))
+	sunday := monday.AddDate(0, 0, 6).Format("2006-01-02")
+	today := timezone.FormatInKolkata(nowUTC, "2006-01-02")
+	tag, err := r.pool.Exec(ctx, `
+		DELETE FROM template_skips ts
+		USING block_templates t
+		WHERE ts.template_id = t.id AND t.user_id = $1
+		  AND ts.template_date >= GREATEST($2::date, $3::date) AND ts.template_date <= $4::date`,
+		uid, monday.Format("2006-01-02"), today, sunday)
+	if err != nil {
+		return 0, fmt.Errorf("failed to restore skipped occurrences: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // ApplyTemplates generates blocks for the 7-day week starting from weekStartKolkata (YYYY-MM-DD).
 // - Only creates blocks that start in the future (start_at > nowUTC).
 // - Sets template_date and relies on UNIQUE (template_id, template_date) ON CONFLICT DO NOTHING for idempotency.

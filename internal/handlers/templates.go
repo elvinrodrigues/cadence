@@ -129,6 +129,11 @@ func (h *TemplateHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	nowUTC := time.Now().UTC()
+	// Applying by hand is an explicit request, so it brings back occurrences deleted earlier.
+	if _, err := h.repo.RestoreSkipped(r.Context(), auth.UserID(r.Context()), weekStr, nowUTC); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 	createdCount, err := h.repo.ApplyTemplates(r.Context(), auth.UserID(r.Context()), weekStr, nowUTC)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
