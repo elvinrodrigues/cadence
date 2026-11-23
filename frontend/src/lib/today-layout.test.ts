@@ -11,6 +11,7 @@ import {
   untrackedGaps,
   elapsedAwakeWindow,
   logPrefill,
+  withActualWake,
 } from './today-layout';
 
 describe('today-layout', () => {
@@ -385,5 +386,22 @@ describe('today-layout', () => {
       // ceil is 540, floor is 540 -> diff 0 < 5 -> raw start 540, raw end clipped to now (543)
       expect(logPrefill(540, 544, 543)).toEqual({ start: 540, end: 543 });
     });
+  });
+});
+
+describe('withActualWake', () => {
+  const settings = { target_wake: '06:30', target_bedtime: '23:30' };
+  const log = { date: '2026-11-23', wake_at: '2026-11-23T05:40:00Z' }; // 11:10 IST
+
+  it('starts the day at the logged wake time', () => {
+    const s = withActualWake(settings, log, '2026-11-23');
+    expect(s.target_wake).toBe('11:10');
+    expect(awakeWindow(s).wake).toBe(11 * 60 + 10);
+    expect(s.target_bedtime).toBe('23:30');
+  });
+
+  it('keeps the target wake without a log for that day', () => {
+    expect(withActualWake(settings, null, '2026-11-23').target_wake).toBe('06:30');
+    expect(withActualWake(settings, log, '2026-11-24').target_wake).toBe('06:30');
   });
 });

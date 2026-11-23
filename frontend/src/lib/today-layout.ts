@@ -1,5 +1,6 @@
 // Pure time/layout helpers for the Today view. No DOM, no API calls.
 import type { FreeGap } from './types';
+import { formatTimeKolkata } from './timezone';
 export type { FreeGap };
 
 const MIN = 60 * 1000;
@@ -38,6 +39,18 @@ export function formatSpan(mins: number): string {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+// Settings for one day: when that day's sleep log exists, its real wake time
+// replaces the target wake, so the day (untracked time, free slots) starts when you got up.
+export function withActualWake(
+  settings: Record<string, string> | null | undefined,
+  sleepLog: { date: string; wake_at: string } | null | undefined,
+  date: string
+): Record<string, string> {
+  const base = settings || {};
+  if (!sleepLog || sleepLog.date !== date) return base;
+  return { ...base, target_wake: formatTimeKolkata(sleepLog.wake_at) };
 }
 
 // Awake window in minutes-into-day. Bedtime at/after midnight extends past 1440.

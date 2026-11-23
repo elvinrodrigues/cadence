@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -23,6 +23,7 @@ import {
   minutesToHHMM,
   nowMinutesIntoDay,
   slotInGap,
+  withActualWake,
 } from '@/lib/today-layout';
 import { isRunning, formatClock, elapsedMs } from '@/lib/actual';
 import { shouldShowMorningCard } from '@/lib/routines';
@@ -79,6 +80,10 @@ function TodayViewReady({
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [sleepSummary, setSleepSummary] = useState<SleepSummary | null>(null);
+  const daySettings = useMemo(
+    () => withActualWake(settings, sleepSummary?.today_log, viewDate),
+    [settings, sleepSummary, viewDate]
+  );
   const [todayReview, setTodayReview] = useState<DailyReview | null>(null);
   const [pinnedTasks, setPinnedTasks] = useState<Task[]>([]);
   const [openTasks, setOpenTasks] = useState<Task[]>([]);
@@ -853,7 +858,7 @@ function TodayViewReady({
             now={now}
             blocks={blocks}
             habits={habits}
-            settings={settings}
+            settings={daySettings}
             sleepSummary={sleepSummary}
             onOpenSleepModal={openSleepModal}
           />
@@ -879,7 +884,7 @@ function TodayViewReady({
                 currentDate={today}
                 now={now}
                 blocks={blocks}
-                settings={settings}
+                settings={daySettings}
                 openBlockIds={openBlockIds}
                 onToggleBlockOpen={toggleBlockOpen}
                 onBlockAction={handleBlockAction}
@@ -898,7 +903,7 @@ function TodayViewReady({
                 currentDate={today}
                 now={now}
                 blocks={blocks}
-                settings={settings}
+                settings={daySettings}
                 openBlockIds={openBlockIds}
                 onToggleBlockOpen={toggleBlockOpen}
                 onBlockAction={handleBlockAction}
@@ -941,7 +946,7 @@ function TodayViewReady({
             viewDate={viewDate}
             currentDate={today}
             blocks={blocks}
-            settings={settings}
+            settings={daySettings}
             review={todayReview}
             onOpenCloseDay={openCloseDayModal}
             onOpenEveningRoutine={handleOpenEveningRoutine}
