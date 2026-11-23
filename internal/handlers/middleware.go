@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"cadence/internal/auth"
 	"cadence/internal/repository"
 )
 
@@ -36,7 +37,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 		}
 
 		tokenHash := repository.HashToken(cookie.Value)
-		valid, err := m.sessionRepo.Validate(r.Context(), tokenHash)
+		userID, valid, err := m.sessionRepo.Validate(r.Context(), tokenHash)
 		if err != nil {
 			log.Printf("session validation error: %v", err)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "session check failed; try again"})
@@ -47,7 +48,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(auth.WithUserID(r.Context(), userID)))
 	})
 }
 

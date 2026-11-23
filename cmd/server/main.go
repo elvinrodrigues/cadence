@@ -19,6 +19,9 @@ import (
 )
 
 func main() {
+	if runAdmin(os.Args[1:]) {
+		return
+	}
 	log.Println("Starting Cadence...")
 
 	cfg, err := config.Load()
@@ -44,6 +47,7 @@ func main() {
 
 	// Repositories
 	sessionRepo := repository.NewSessionRepository(pool)
+	userRepo := repository.NewUserRepository(pool)
 	categoryRepo := repository.NewCategoryRepository(pool)
 	blockRepo := repository.NewBlockRepository(pool)
 	templateRepo := repository.NewTemplateRepository(pool)
@@ -74,7 +78,7 @@ func main() {
 	loginLimiter := handlers.NewIPRateLimiter(cfg.RateLimitLoginMax, cfg.RateLimitLoginWindow)
 
 	// Handlers
-	authHandler := handlers.NewAuthHandler(cfg, sessionRepo, loginLimiter)
+	authHandler := handlers.NewAuthHandler(cfg, sessionRepo, userRepo, loginLimiter)
 	categoryHandler := handlers.NewCategoryHandler(categoryRepo)
 	blockHandler := handlers.NewBlockHandler(blockRepo, settingsRepo)
 	templateHandler := handlers.NewTemplateHandler(templateRepo)

@@ -8,6 +8,7 @@ import { useToast } from '@/components/providers/ToastProvider';
 export default function LoginPage() {
   const router = useRouter();
   const { showToast } = useToast();
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -18,7 +19,7 @@ export default function LoginPage() {
     setSubmitting(true);
 
     try {
-      await api.login(password);
+      await api.login(username.trim().toLowerCase(), password);
       showToast('Welcome to Cadence', 'success');
       router.replace('/');
     } catch (err) {
@@ -45,6 +46,25 @@ export default function LoginPage() {
 
         <form id="login-form" onSubmit={handleSubmit}>
           <div className="form-group">
+            <label className="form-label" htmlFor="login-username">
+              Username
+            </label>
+            <input
+              type="text"
+              id="login-username"
+              className="form-input"
+              placeholder="Your username"
+              required
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </div>
+          <div className="form-group">
             <label className="form-label" htmlFor="login-password">
               Password
             </label>
@@ -54,7 +74,6 @@ export default function LoginPage() {
               className="form-input"
               placeholder="Your password"
               required
-              autoFocus
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
