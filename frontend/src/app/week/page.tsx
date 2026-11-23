@@ -27,6 +27,7 @@ import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { ManageTemplatesModal } from '@/components/modals/ManageTemplatesModal';
 import { CreateTemplateModal } from '@/components/modals/CreateTemplateModal';
 import { WeekLookback } from '@/components/review/WeekLookback';
+import { useOnSynced } from '@/components/OfflineStatus';
 
 interface WeekViewReadyProps {
   initialWeekStart: string;
@@ -86,6 +87,7 @@ function WeekViewReady({ initialWeekStart, today }: WeekViewReadyProps) {
       showToast('Failed to load week view: ' + message, 'error');
     }
   }, [weekStartDate, view, bothMode, partner, showToast]);
+  useOnSynced(loadWeekData);
 
   useEffect(() => {
     let active = true;

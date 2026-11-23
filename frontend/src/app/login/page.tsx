@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, clearSavedApiData } from '@/lib/api';
 import { AFTER_LOGIN_KEY, safeAfterLogin } from '@/lib/capture';
 import { useToast } from '@/components/providers/ToastProvider';
 
@@ -21,6 +21,7 @@ export default function LoginPage() {
 
     try {
       await api.login(username.trim().toLowerCase(), password);
+      await clearSavedApiData();
       showToast('Welcome to Cadence', 'success');
       let next: string | null = null;
       try {

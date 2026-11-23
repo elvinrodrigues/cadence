@@ -15,6 +15,7 @@ import { Icon } from '@/components/Icon';
 import { QuickTaskModal } from '@/components/modals/QuickTaskModal';
 import { TaskModal } from '@/components/modals/TaskModal';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
+import { useOnSynced } from '@/components/OfflineStatus';
 
 export default function TasksPage() {
   const { today, categories, refreshDebt } = useAppData();
@@ -50,6 +51,7 @@ export default function TasksPage() {
       setLoading(false);
     }
   }, [view, showToast]);
+  useOnSynced(loadData);
 
   const loadDropped = useCallback(async () => {
     try {

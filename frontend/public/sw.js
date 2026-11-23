@@ -1,8 +1,12 @@
-// Cadence service worker: makes the app installable, lets the shell open offline,
+// Cadence service worker: makes the app installable, lets the app open offline,
 // and shows reminders sent by the server (Web Push).
-// API responses are never cached, so planner data is always live.
+// API reads are network first: the live answer is always used when the server can be reached;
+// the last answer is kept only so the planner can still be read offline.
 
-const VERSION = 'cadence-v4';
+const VERSION = 'cadence-v5';
+// Saved API answers live in their own cache (cleared on sign-in/out by the page).
+const API_CACHE = 'cadence-api';
+const API_TIMEOUT_MS = 6000;
 const SHELL = ['/', '/now', '/tasks', '/week', '/upcoming', '/capture', '/login', '/manifest.json', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -14,7 +18,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== API_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -24,7 +28,14 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname === '/healthz' || url.pathname === '/sw.js') return;
+  if (url.pathname.startsWith('/api/')) {
+    // Never keep sign-in actions or device data; who is signed in (/api/auth/me) and
+    // everything else can be read offline.
+    if ((url.pathname.startsWith('/api/auth/') && url.pathname !== '/api/auth/me') || url.pathname.startsWith('/api/push/')) return;
+    event.respondWith(apiNetworkFirst(req));
+    return;
+  }
+  if (url.pathname === '/healthz' || url.pathname === '/sw.js') return;
 
   // Hashed build assets never change: cache first.
   if (url.pathname.startsWith('/_next/static/')) {
@@ -56,6 +67,31 @@ self.addEventListener('fetch', (event) => {
         .then((hit) => hit || new Response('Offline', { status: 503, statusText: 'Offline' }))),
   );
 });
+
+// Live answer when the server answers within a few seconds (patchy wifi counts as offline);
+// otherwise the last saved answer, marked with X-Cadence-Offline so the page can say so.
+async function apiNetworkFirst(req) {
+  const cache = await caches.open(API_CACHE);
+  try {
+    const res = await Promise.race([
+      fetch(req),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), API_TIMEOUT_MS)),
+    ]);
+    if (res.ok) cache.put(req, res.clone()).catch(() => {});
+    return res;
+  } catch {
+    const hit = await cache.match(req);
+    if (hit) {
+      const headers = new Headers(hit.headers);
+      headers.set('X-Cadence-Offline', '1');
+      return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers });
+    }
+    return new Response(
+      JSON.stringify({ error: "You're offline, and this hasn't been opened on this device before.", code: 'OFFLINE' }),
+      { status: 503, headers: { 'Content-Type': 'application/json', 'X-Cadence-Offline': '1' } },
+    );
+  }
+}
 
 // ---------- Reminders (Web Push) ----------
 

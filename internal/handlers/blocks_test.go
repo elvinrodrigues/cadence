@@ -310,3 +310,56 @@ func TestBlockSkipNoteEndpoint(t *testing.T) {
 		t.Errorf("expected trimmed note, got %q", got.SkipNote)
 	}
 }
+
+// Offline start/stop: a queued tap carries its real time in "at".
+func TestStartStopAtTime(t *testing.T) {
+	pool, cleanup := setupBlocksTestDB(t)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+
+	blockRepo := repository.NewBlockRepository(pool)
+	h := handlers.NewBlockHandler(blockRepo, repository.NewSettingsRepository(pool))
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	b := &models.Block{Title: "Offline study", StartAt: now.Add(-2 * time.Hour), EndAt: now.Add(-time.Hour), Status: models.StatusPlanned}
+	if err := blockRepo.Create(ctx, 1, b); err != nil {
+		t.Fatal(err)
+	}
+	call := func(fn http.HandlerFunc, action, body string) *httptest.ResponseRecorder {
+		req := asOwner(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/blocks/%d/%s", b.ID, action), bytes.NewBufferString(body)))
+		req.SetPathValue("id", fmt.Sprintf("%d", b.ID))
+		rr := httptest.NewRecorder()
+		fn(rr, req)
+		return rr
+	}
+
+	for _, bad := range []string{
+		`{"at":"` + now.Add(-25*time.Hour).Format(time.RFC3339) + `"}`,
+		`{"at":"` + now.Add(10*time.Minute).Format(time.RFC3339) + `"}`,
+		`{"at":"not a time"}`,
+	} {
+		if rr := call(h.Start, "start", bad); rr.Code != http.StatusBadRequest {
+			t.Errorf("start with %s: expected 400, got %d", bad, rr.Code)
+		}
+	}
+
+	startAt, stopAt := now.Add(-110*time.Minute), now.Add(-65*time.Minute)
+	if rr := call(h.Start, "start", `{"at":"`+startAt.Format(time.RFC3339)+`"}`); rr.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := call(h.Stop, "stop", `{"at":"`+stopAt.Format(time.RFC3339)+`"}`); rr.Code != http.StatusOK {
+		t.Fatalf("stop: %d %s", rr.Code, rr.Body.String())
+	}
+	got, _ := blockRepo.GetByID(ctx, 1, b.ID)
+	if got.ActualStartAt == nil || !got.ActualStartAt.Equal(startAt) || got.ActualEndAt == nil || !got.ActualEndAt.Equal(stopAt) {
+		t.Errorf("actual times = %v–%v, want %v–%v", got.ActualStartAt, got.ActualEndAt, startAt, stopAt)
+	}
+
+	// No body still means "now" (the online path).
+	if rr := call(h.Start, "start", ""); rr.Code != http.StatusOK {
+		t.Errorf("start without body: %d %s", rr.Code, rr.Body.String())
+	}
+}

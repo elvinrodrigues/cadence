@@ -65,6 +65,7 @@ import { isBehind, replanCandidates } from '@/lib/replan';
 import { CheckInModal } from '@/components/modals/CheckInModal';
 import { RoutineModal } from '@/components/modals/RoutineModal';
 import { displayTitle } from '@/lib/privacy';
+import { useOnSynced } from '@/components/OfflineStatus';
 
 interface TodayViewReadyProps {
   viewDate: string;
@@ -200,6 +201,7 @@ function TodayViewReady({
       showToast('Failed to load today', 'error');
     }
   }, [viewDate, view, showToast]);
+  useOnSynced(loadDayData);
 
   useEffect(() => {
     let active = true;

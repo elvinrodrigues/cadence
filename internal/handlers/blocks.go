@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -463,7 +464,11 @@ func (h *BlockHandler) Start(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	b, err := h.repo.Start(r.Context(), auth.UserID(r.Context()), id, time.Now().UTC())
+	at, ok := actionTime(w, r, time.Now().UTC())
+	if !ok {
+		return
+	}
+	b, err := h.repo.Start(r.Context(), auth.UserID(r.Context()), id, at)
 	if err != nil {
 		writeActualError(w, err)
 		return
@@ -477,7 +482,11 @@ func (h *BlockHandler) Stop(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	b, err := h.repo.Stop(r.Context(), auth.UserID(r.Context()), id, time.Now().UTC())
+	at, ok := actionTime(w, r, time.Now().UTC())
+	if !ok {
+		return
+	}
+	b, err := h.repo.Stop(r.Context(), auth.UserID(r.Context()), id, at)
 	if err != nil {
 		writeActualError(w, err)
 		return
@@ -554,4 +563,34 @@ func (h *BlockHandler) Replan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"moved": len(req.Moves), "dropped": len(req.Drops)})
+}
+
+// MaxOfflineAge bounds how old a queued offline start/stop may be.
+const MaxOfflineAge = 24 * time.Hour
+
+// actionTime reads the optional {"at": "..."} body of start/stop: when the tap happened, for
+// actions queued while offline. Without it (or with an empty body) the action happens now.
+// A time in the future or more than a day old is refused.
+func actionTime(w http.ResponseWriter, r *http.Request, now time.Time) (time.Time, bool) {
+	var req struct {
+		At *time.Time `json:"at"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			return time.Time{}, false
+		}
+	}
+	if req.At == nil {
+		return now, true
+	}
+	at := req.At.UTC()
+	if at.After(now.Add(time.Minute)) || at.Before(now.Add(-MaxOfflineAge)) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "at must be within the last 24 hours", "code": "BAD_ACTION_TIME"})
+		return time.Time{}, false
+	}
+	if at.After(now) {
+		at = now
+	}
+	return at, true
 }

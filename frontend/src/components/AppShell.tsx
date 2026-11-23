@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { api, setOnUnauthorized } from '@/lib/api';
+import { api, clearSavedApiData, setOnUnauthorized } from '@/lib/api';
 import { Block } from '@/lib/types';
 import { getCurrentISTClock } from '@/lib/timezone';
 import { elapsedMs, formatClock } from '@/lib/actual';
@@ -19,6 +19,8 @@ import { useBlockActions } from '@/components/block-actions';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
 import { QuickTaskModal } from '@/components/modals/QuickTaskModal';
 import { AFTER_LOGIN_KEY } from '@/lib/capture';
+import { OfflineStatus, useOnSynced } from '@/components/OfflineStatus';
+import { isNetworkError } from '@/lib/offline';
 
 type AuthState = 'checking' | 'authed' | 'guest';
 
@@ -40,8 +42,9 @@ function AppShellInner({
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
   const { debt, overdueTasks, refreshDebt, now, runningBlock } = useAppData();
-  const { partner, view, setView, isPartnerView, partnerLabel } = useView();
+  const { me, partner, view, setView, isPartnerView, partnerLabel } = useView();
   const { handleBlockAction } = useBlockActions({ onRefreshScreen: refreshDebt });
+  useOnSynced(refreshDebt);
   const [clock, setClock] = useState('');
   const [runningElapsed, setRunningElapsed] = useState('');
 
@@ -108,6 +111,7 @@ function AppShellInner({
   const handleLogout = async () => {
     try {
       await api.logout();
+      await clearSavedApiData();
       showToast('Logged out');
       setAuthState('guest');
       router.replace('/login');
@@ -236,6 +240,7 @@ function AppShellInner({
                 </span>
               </Link>
             ) : null}
+            <OfflineStatus userId={me?.id ?? null} />
             <button
               id="debt-badge"
               className="chip chip-danger"
@@ -355,10 +360,15 @@ export function AppShell({ children }: AppShellProps) {
           redirectingRef.current = false;
         }
       })
-      .catch(() => {
-        if (active) {
-          handleUnauthorized();
+      .catch((err) => {
+        if (!active) return;
+        // No network and nothing saved yet: stay in the app (it shows what this device has);
+        // a real sign-out is detected on the next answer from the server.
+        if (isNetworkError(err)) {
+          setAuthState('authed');
+          return;
         }
+        handleUnauthorized();
       });
 
     return () => {

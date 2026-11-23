@@ -18,6 +18,7 @@ import { displayTitle } from '@/lib/privacy';
 import { CreateBlockModal } from '@/components/modals/CreateBlockModal';
 import { LogTimeModal } from '@/components/modals/LogTimeModal';
 import { PickTasksModal } from '@/components/modals/PickTasksModal';
+import { useOnSynced } from '@/components/OfflineStatus';
 
 export default function NowPage() {
   const { today, now, runningBlock, categories, refreshDebt, refreshRunning } =
@@ -47,6 +48,7 @@ export default function NowPage() {
       setLoading(false);
     }
   }, [today, view]);
+  useOnSynced(loadData);
 
   useEffect(() => {
     loadData();

@@ -1538,3 +1538,9 @@ button.nav-item {
 .reaction-btn:hover { background: var(--surface-2); }
 .reaction-btn.active { border-color: var(--accent); background: var(--accent-bg); }
 .reaction-btn:disabled { opacity: 0.6; cursor: default; }
+
+/* ==========================================================
+   Offline mode
+   ========================================================== */
+.offline-chip { gap: 5px; color: var(--text-2); }
+.offline-chip.is-offline { background: var(--warning-bg); color: var(--warning-text); border-color: var(--warning-border); }

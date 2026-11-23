@@ -35,6 +35,21 @@ import {
   ReactionKey,
 } from './types';
 import type { ReplanRequest } from './replan';
+import {
+  API_CACHE,
+  OFFLINE_HEADER,
+  QueuedOp,
+  applyPending,
+  applyToBlock,
+  enqueue,
+  isNetworkError,
+  nextTempTaskId,
+  pendingOps,
+  pendingTasks,
+  rememberBlocks,
+  seenBlock,
+  setOfflineState,
+} from './offline';
 
 export class ApiError extends Error {
   code?: string;
@@ -80,7 +95,18 @@ export async function apiRequest<T = unknown>(
     credentials: 'same-origin',
   };
 
-  const response = await fetch(endpoint, config);
+  const method = (options.method || 'GET').toUpperCase();
+  let response: Response;
+  try {
+    response = await fetch(endpoint, config);
+  } catch (err) {
+    if (isNetworkError(err)) setOfflineState({ offline: true });
+    throw err;
+  }
+  if (method === 'GET') {
+    // The service worker marks answers it served from saved data.
+    setOfflineState({ offline: response.headers.get(OFFLINE_HEADER) === '1' || response.status === 503 });
+  }
 
   // If session expired or unauthorized
   if (response.status === 401 && !endpoint.includes('/api/auth/login')) {
@@ -104,7 +130,63 @@ export async function apiRequest<T = unknown>(
     throw new ApiError(errorMsg, response.status, code, data);
   }
 
+  if (method === 'GET') {
+    rememberBlocks(data);
+    // Show actions still waiting to sync on top of what the server (or saved data) returned.
+    return applyPending(endpoint, data as T);
+  }
   return data as T;
+}
+
+/**
+ * A write that can wait: when the network is down (or earlier actions are still waiting,
+ * to keep their order) it is queued and replayed later, and `optimistic` is returned so the
+ * screen can carry on. Any other failure is thrown as usual.
+ */
+async function queueable<T>(
+  endpoint: string,
+  method: 'POST' | 'PATCH',
+  body: Record<string, unknown>,
+  op: Pick<QueuedOp, 'kind' | 'label' | 'targetId'>,
+  optimistic: (queued: QueuedOp) => T,
+  send: Record<string, unknown> | null = body
+): Promise<T> {
+  const queueIt = () => {
+    const queued = enqueue({ ...op, method, path: endpoint, body, at: new Date().toISOString() });
+    setOfflineState({ offline: true });
+    return optimistic(queued);
+  };
+  if (pendingOps().length > 0) return queueIt();
+  try {
+    return await apiRequest<T>(endpoint, {
+      method,
+      ...(send ? { body: JSON.stringify(send) } : {}),
+    });
+  } catch (err) {
+    if (isNetworkError(err)) return queueIt();
+    throw err;
+  }
+}
+
+function blockLabel(id: number, action: string): string {
+  const b = seenBlock(id);
+  const name = b ? (b.category_private ? b.category_name || 'Private' : b.title) : 'block';
+  return `${action} · ${name}`;
+}
+
+/** What a queued block action will look like once synced (or a bare stand-in if never loaded). */
+function optimisticBlock(id: number, queued: QueuedOp): Block {
+  const base = seenBlock(id);
+  return base ? applyToBlock(base, [queued]) : ({ id } as Block);
+}
+
+/** Forget saved API answers (on sign-in/out, so one account never sees another's saved data). */
+export async function clearSavedApiData(): Promise<void> {
+  try {
+    if (typeof caches !== 'undefined') await caches.delete(API_CACHE);
+  } catch {
+    // Cache storage unavailable: nothing was saved.
+  }
 }
 
 // Whose data a read is for: the signed-in user, or (read-only) their partner.
@@ -128,6 +210,13 @@ export function viewPath(path: string, view: ViewAs = 'me'): string {
   if (view !== 'partner') return path;
   return `${path}${path.includes('?') ? '&' : '?'}as=partner`;
 }
+
+const STATUS_LABELS: Record<string, string> = {
+  done: 'Done',
+  partial: 'Partial',
+  skipped: 'Skip',
+  planned: 'Undo',
+};
 
 export const api = {
   // Auth
@@ -187,10 +276,13 @@ export const api = {
     skipReason: string | null = null,
     skipNote = ''
   ) =>
-    apiRequest<Block>(`/api/blocks/${id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status, skip_reason: skipReason, skip_note: skipNote }),
-    }),
+    queueable<Block>(
+      `/api/blocks/${id}/status`,
+      'PATCH',
+      { status, skip_reason: skipReason, skip_note: skipNote },
+      { kind: 'block-status', targetId: id, label: blockLabel(id, STATUS_LABELS[status] ?? status) },
+      (q) => optimisticBlock(id, q)
+    ),
   moveBlock: (id: number, startAt: string, endAt: string) =>
     apiRequest<Block>(`/api/blocks/${id}/move`, {
       method: 'PATCH',
@@ -216,10 +308,23 @@ export const api = {
     }),
   deleteBlock: (id: number) =>
     apiRequest<{ ok: boolean }>(`/api/blocks/${id}`, { method: 'DELETE' }),
+  // Online these use the server's clock; a queued tap is replayed with its own time (`at`).
   startBlock: (id: number) =>
-    apiRequest<Block>(`/api/blocks/${id}/start`, { method: 'POST' }),
+    queueable<Block>(
+      `/api/blocks/${id}/start`,
+      'POST',
+      {},
+      { kind: 'block-start', targetId: id, label: blockLabel(id, 'Start') },
+      (q) => optimisticBlock(id, q)
+    ),
   stopBlock: (id: number) =>
-    apiRequest<Block>(`/api/blocks/${id}/stop`, { method: 'POST' }),
+    queueable<Block>(
+      `/api/blocks/${id}/stop`,
+      'POST',
+      {},
+      { kind: 'block-stop', targetId: id, label: blockLabel(id, 'Stop') },
+      (q) => optimisticBlock(id, q)
+    ),
   setBlockActual: (id: number, payload: SetActualPayload) =>
     apiRequest<Block>(`/api/blocks/${id}/actual`, {
       method: 'PUT',
@@ -344,20 +449,26 @@ export const api = {
   getTask: (id: number, view?: ViewAs) =>
     apiRequest<Task>(viewPath(`/api/tasks/${id}`, view)),
   createTask: (task: CreateTaskPayload) =>
-    apiRequest<Task>('/api/tasks', {
-      method: 'POST',
-      body: JSON.stringify(task),
-    }),
+    queueable<Task>(
+      '/api/tasks',
+      'POST',
+      { ...task },
+      { kind: 'task-create', targetId: nextTempTaskId(), label: `New task · ${task.title}` },
+      (q) => pendingTasks([q])[0]
+    ),
   updateTask: (id: number, task: UpdateTaskPayload) =>
     apiRequest<Task>(`/api/tasks/${id}`, {
       method: 'PUT',
       body: JSON.stringify(task),
     }),
   setTaskStatus: (id: number, status: TaskStatus) =>
-    apiRequest<Task>(`/api/tasks/${id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status }),
-    }),
+    queueable<Task>(
+      `/api/tasks/${id}/status`,
+      'PATCH',
+      { status },
+      { kind: 'task-status', targetId: id, label: `Task ${status === 'done' ? 'done' : status === 'open' ? 'reopened' : 'dropped'}` },
+      () => ({ id, status }) as Task
+    ),
   setTaskFocus: (id: number, date: string | null) =>
     apiRequest<Task>(`/api/tasks/${id}/focus`, {
       method: 'PUT',
