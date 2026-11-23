@@ -36,6 +36,16 @@
   ],
   "shortcuts": [
     {
+      "name": "Add task",
+      "url": "/capture",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
       "name": "Now",
       "url": "/now",
       "icons": [
@@ -65,5 +75,14 @@
         }
       ]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/capture",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }

@@ -1504,3 +1504,17 @@ button.nav-item {
 }
 .replan-choice:hover { background: var(--surface-2); }
 .replan-choice.active { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+
+/* ==========================================================
+   Quick capture (share target)
+   ========================================================== */
+.capture-view { max-width: 560px; margin: 0 auto; }
+.capture-sub { font-size: 13px; color: var(--text-2); margin: 4px 0 16px; }
+.capture-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+.capture-due { display: flex; gap: 6px; flex-wrap: wrap; }
+.capture-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }

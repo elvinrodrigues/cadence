@@ -18,6 +18,7 @@ import { ModalProvider, useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
 import { QuickTaskModal } from '@/components/modals/QuickTaskModal';
+import { AFTER_LOGIN_KEY } from '@/lib/capture';
 
 type AuthState = 'checking' | 'authed' | 'guest';
 
@@ -320,6 +321,14 @@ export function AppShell({ children }: AppShellProps) {
     setAuthState('guest');
     if (!redirectingRef.current) {
       redirectingRef.current = true;
+      // Keep text shared into /capture so it isn't lost behind the sign-in page.
+      if (window.location.pathname === '/capture') {
+        try {
+          sessionStorage.setItem(AFTER_LOGIN_KEY, window.location.pathname + window.location.search);
+        } catch {
+          // Storage unavailable: the shared text is lost, the app still works.
+        }
+      }
       router.replace('/login');
     }
   }, [router]);

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import { AFTER_LOGIN_KEY, safeAfterLogin } from '@/lib/capture';
 import { useToast } from '@/components/providers/ToastProvider';
 
 export default function LoginPage() {
@@ -21,7 +22,14 @@ export default function LoginPage() {
     try {
       await api.login(username.trim().toLowerCase(), password);
       showToast('Welcome to Cadence', 'success');
-      router.replace('/');
+      let next: string | null = null;
+      try {
+        next = safeAfterLogin(sessionStorage.getItem(AFTER_LOGIN_KEY));
+        sessionStorage.removeItem(AFTER_LOGIN_KEY);
+      } catch {
+        next = null;
+      }
+      router.replace(next ?? '/');
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Invalid credentials';
