@@ -3,7 +3,7 @@
 import React from 'react';
 import { AIReview, HabitWeek } from '@/lib/types';
 import { SKIP_REASON_LABELS } from '@/components/modals/SkipReasonModal';
-import { WEEKDAY_SHORT, barPercent, boldRuns, parseReviewMarkdown } from '@/lib/review';
+import { WEEKDAY_SHORT, barPercent, inlineRuns, parseReviewMarkdown } from '@/lib/review';
 import { addDays } from '@/lib/timezone';
 
 /** Every skip reason this week as a horizontal bar, most common first. */
@@ -89,7 +89,15 @@ export function HabitsWeek({ habits, monday }: { habits: HabitWeek[]; monday: st
 function Inline({ text }: { text: string }) {
   return (
     <>
-      {boldRuns(text).map((r, i) => (r.bold ? <strong key={i}>{r.text}</strong> : <React.Fragment key={i}>{r.text}</React.Fragment>))}
+      {inlineRuns(text).map((r, i) =>
+        r.style === 'bold' ? (
+          <strong key={i}>{r.text}</strong>
+        ) : r.style === 'italic' ? (
+          <em key={i}>{r.text}</em>
+        ) : (
+          <React.Fragment key={i}>{r.text}</React.Fragment>
+        )
+      )}
     </>
   );
 }

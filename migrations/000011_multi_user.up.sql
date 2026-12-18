@@ -16,7 +16,10 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT chk_users_partner_not_self CHECK (partner_id IS NULL OR partner_id <> id)
 );
 
-INSERT INTO users (id, username, display_name) VALUES (1, 'elvin', 'Elvin')
+-- The first account. Its name was changed from 'elvin' to 'admin' after this migration had
+-- run in production: golang-migrate records only the version number, so databases that
+-- already ran it keep their existing user 1; only fresh installs start with 'admin'.
+INSERT INTO users (id, username, display_name) VALUES (1, 'admin', 'Admin')
 ON CONFLICT (id) DO NOTHING;
 SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST((SELECT MAX(id) FROM users), 1));
 

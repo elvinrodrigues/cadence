@@ -103,17 +103,19 @@ export function parseReviewMarkdown(src: string): MdBlock[] {
   return out;
 }
 
-/** Split text into plain and **bold** runs. */
-export function boldRuns(text: string): Array<{ bold: boolean; text: string }> {
-  const runs: Array<{ bold: boolean; text: string }> = [];
-  const re = /\*\*(.+?)\*\*/g;
+export type InlineRun = { style: 'plain' | 'bold' | 'italic'; text: string };
+
+/** Split text into plain, **bold** and *italic* runs. */
+export function inlineRuns(text: string): InlineRun[] {
+  const runs: InlineRun[] = [];
+  const re = /\*\*(.+?)\*\*|\*([^*\s](?:[^*]*[^*\s])?)\*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    if (m.index > last) runs.push({ bold: false, text: text.slice(last, m.index) });
-    runs.push({ bold: true, text: m[1] });
+    if (m.index > last) runs.push({ style: 'plain', text: text.slice(last, m.index) });
+    runs.push(m[1] !== undefined ? { style: 'bold', text: m[1] } : { style: 'italic', text: m[2] });
     last = m.index + m[0].length;
   }
-  if (last < text.length) runs.push({ bold: false, text: text.slice(last) });
+  if (last < text.length) runs.push({ style: 'plain', text: text.slice(last) });
   return runs;
 }

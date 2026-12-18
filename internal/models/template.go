@@ -13,7 +13,7 @@ type Template struct {
 	CategoryID    *int64    `json:"category_id"`
 	CategoryName  *string   `json:"category_name,omitempty"`
 	CategoryColor *string   `json:"category_color,omitempty"`
-	Weekdays      []int     `json:"weekdays"` // 1=Mon, 2=Tue, ..., 7=Sun
+	Weekdays      []int     `json:"weekdays"`   // 1=Mon, 2=Tue, ..., 7=Sun
 	StartTime     string    `json:"start_time"` // "09:00"
 	EndTime       string    `json:"end_time"`   // "10:30"
 	Active        bool      `json:"active"`

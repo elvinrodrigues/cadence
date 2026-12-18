@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { barPercent, boldRuns, formatCompact, formatMinutes, parseReviewMarkdown, shiftWeek, weekRangeLabel } from './review';
+import { barPercent, inlineRuns, formatCompact, formatMinutes, parseReviewMarkdown, shiftWeek, weekRangeLabel } from './review';
 
 describe('week helpers', () => {
   it('moves by whole weeks from any day', () => {
@@ -51,12 +51,17 @@ describe('parseReviewMarkdown', () => {
   });
 });
 
-describe('boldRuns', () => {
-  it('splits bold runs', () => {
-    expect(boldRuns('a **b** c')).toEqual([
-      { bold: false, text: 'a ' },
-      { bold: true, text: 'b' },
-      { bold: false, text: ' c' },
+describe('inlineRuns', () => {
+  it('splits bold and italic runs', () => {
+    expect(inlineRuns('a **b** c *d* e')).toEqual([
+      { style: 'plain', text: 'a ' },
+      { style: 'bold', text: 'b' },
+      { style: 'plain', text: ' c ' },
+      { style: 'italic', text: 'd' },
+      { style: 'plain', text: ' e' },
     ]);
+  });
+  it('leaves stray asterisks alone', () => {
+    expect(inlineRuns('2 * 3 = 6')).toEqual([{ style: 'plain', text: '2 * 3 = 6' }]);
   });
 });

@@ -119,8 +119,8 @@ func TestWeekEndpointMidWeekDateAlignment(t *testing.T) {
 		}
 
 		var res struct {
-			WeekStart  string `json:"week_start"`
-			WeekEnd    string `json:"week_end"`
+			WeekStart  string  `json:"week_start"`
+			WeekEnd    string  `json:"week_end"`
 			AwakeHours float64 `json:"awake_hours"`
 			Days       []struct {
 				Date   string         `json:"date"`

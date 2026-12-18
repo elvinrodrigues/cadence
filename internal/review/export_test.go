@@ -22,7 +22,7 @@ func TestExportHidesPrivateCategories(t *testing.T) {
 	ws := &models.WeekSummary{ByCategory: []models.CategoryMinutes{{Name: "Health", Private: true}, {Name: "DSA"}}}
 	targets := &models.WeekTargets{Targets: []models.TargetProgress{{Name: "Health", Private: true}}}
 
-	ex := NewExport("Elvin", ws, targets, blocks, nil)
+	ex := NewExport("Alex", ws, targets, blocks, nil)
 	raw, _ := json.Marshal(ex)
 	for _, leak := range []string{"Therapy", "talk about X", "felt low", `"Health"`} {
 		if strings.Contains(string(raw), leak) {

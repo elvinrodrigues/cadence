@@ -17,7 +17,7 @@ func TestUserRepository(t *testing.T) {
 	ctx := context.Background()
 	users := repository.NewUserRepository(pool)
 
-	owner, err := users.GetByUsername(ctx, "elvin")
+	owner, err := users.GetByUsername(ctx, "admin")
 	if err != nil || owner.ID != 1 {
 		t.Fatalf("expected seeded owner, got %+v, %v", owner, err)
 	}

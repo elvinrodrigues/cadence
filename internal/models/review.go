@@ -8,10 +8,10 @@ import (
 )
 
 type DailyReview struct {
-	Date            string    `json:"date"` // YYYY-MM-DD
-	Rating          int       `json:"rating"` // 1 - 5
-	Wins            string    `json:"wins"`
-	Misses          string    `json:"misses"`
+	Date   string `json:"date"`   // YYYY-MM-DD
+	Rating int    `json:"rating"` // 1 - 5
+	Wins   string `json:"wins"`
+	Misses string `json:"misses"`
 	// CountUnresolved is purely informational (for user reflection and audit history).
 	// It is NOT used for scoring; accountability scores are computed dynamically from
 	// blocks at read time.
