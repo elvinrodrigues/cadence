@@ -57,8 +57,10 @@ export function captureDraft(params: { title?: string | null; text?: string | nu
   return { title: clip(title, TASK_TITLE_MAX), notes: clip(notes, TASK_NOTES_MAX) };
 }
 
-/** Only internal capture URLs may be resumed after login (never an arbitrary redirect). */
+/** Only internal capture or partner invite URLs may be resumed after login (never an arbitrary redirect). */
 export function safeAfterLogin(value: string | null | undefined): string | null {
   if (!value) return null;
-  return /^\/capture(\?[^#]*)?$/.test(value) ? value : null;
+  if (/^\/capture(\?[^#]*)?$/.test(value)) return value;
+  if (/^\/settings\?partner_invite=[a-fA-F0-9]+$/.test(value)) return value;
+  return null;
 }

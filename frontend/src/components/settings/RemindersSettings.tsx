@@ -80,7 +80,7 @@ export function RemindersSettings({
   const [reactionsOn, setReactionsOn] = useState(
     () => (isLoaded ? settings.notify_reactions !== 'false' : true)
   );
-  const { partner, partnerLabel } = useView();
+  const { partner, partnerLabel, isDemo } = useView();
   const [quietHoursEnabled, setQuietHoursEnabled] = useState(() => {
     if (!isLoaded) return false;
     return Boolean(settings.quiet_start && settings.quiet_end);
@@ -338,6 +338,12 @@ export function RemindersSettings({
         Reminders
       </h2>
 
+      {isDemo ? (
+        <div className="warning-box">
+          Demo mode — reminder preferences and the sample device below are simulated; real Web Push delivery is disabled.
+        </div>
+      ) : null}
+
       <div
         style={{
           marginBottom: '20px',
@@ -371,7 +377,7 @@ export function RemindersSettings({
             ) : null}
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            {isSubscribed ? (
+            {isDemo ? null : isSubscribed ? (
               <button
                 type="button"
                 className="action-btn"
@@ -390,7 +396,7 @@ export function RemindersSettings({
                 Turn on reminders
               </button>
             ) : null}
-            {isSubscribed ? (
+            {!isDemo && isSubscribed ? (
               <button
                 type="button"
                 className="action-btn"
@@ -516,14 +522,16 @@ export function RemindersSettings({
                       </span>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="action-btn btn-sm"
-                    style={{ flexShrink: 0 }}
-                    onClick={() => handleRemoveDevice(d.id)}
-                  >
-                    Remove
-                  </button>
+                  {!isDemo ? (
+                    <button
+                      type="button"
+                      className="action-btn btn-sm"
+                      style={{ flexShrink: 0 }}
+                      onClick={() => handleRemoveDevice(d.id)}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
                 </div>
               ))}
             </div>

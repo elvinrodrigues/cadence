@@ -3,7 +3,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { api, clearSavedApiData, setOnUnauthorized } from '@/lib/api';
+import {
+  api,
+  broadcastAuthEvent,
+  clearSavedApiData,
+  setOnUnauthorized,
+  subscribeAuthEvents,
+} from '@/lib/api';
 import { Block } from '@/lib/types';
 import { getCurrentISTClock } from '@/lib/timezone';
 import { elapsedMs, formatClock } from '@/lib/actual';
@@ -18,11 +24,15 @@ import { ModalProvider, useModal } from '@/components/providers/ModalProvider';
 import { useBlockActions } from '@/components/block-actions';
 import { DebtDrawer } from '@/components/modals/DebtDrawer';
 import { QuickTaskModal } from '@/components/modals/QuickTaskModal';
-import { AFTER_LOGIN_KEY } from '@/lib/capture';
+import { AFTER_LOGIN_KEY, safeAfterLogin } from '@/lib/capture';
 import { OfflineStatus, useOnSynced } from '@/components/OfflineStatus';
-import { isNetworkError } from '@/lib/offline';
+import { isNetworkError, setOfflineUser } from '@/lib/offline';
 
 type AuthState = 'checking' | 'authed' | 'guest';
+
+function isAuthRoutePath(pathname: string): boolean {
+  return pathname === '/login' || pathname === '/register';
+}
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -32,21 +42,28 @@ function AppShellInner({
   children,
   authState,
   setAuthState,
+  onAccountMismatch,
 }: {
   children: React.ReactNode;
   authState: AuthState;
   setAuthState: React.Dispatch<React.SetStateAction<AuthState>>;
+  onAccountMismatch: () => void;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
-  const { debt, overdueTasks, refreshDebt, now, runningBlock } = useAppData();
-  const { me, partner, view, setView, isPartnerView, partnerLabel } = useView();
+  const { debt, overdueTasks, refreshDebt, refreshAppData, now, runningBlock } = useAppData();
+  const { me, partner, isDemo, demoExpiresAt, view, setView, isPartnerView, partnerLabel } = useView();
+  const [resettingDemo, setResettingDemo] = useState(false);
   const { handleBlockAction } = useBlockActions({ onRefreshScreen: refreshDebt });
   useOnSynced(refreshDebt);
   const [clock, setClock] = useState('');
   const [runningElapsed, setRunningElapsed] = useState('');
+
+  useEffect(() => {
+    setOfflineUser(authState === 'authed' && me ? me.id : null);
+  }, [authState, me]);
 
   useEffect(() => {
     setClock(getCurrentISTClock());
@@ -93,7 +110,7 @@ function AppShellInner({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [openModal, closeModal, refreshDebt]);
+  }, [openModal, closeModal, refreshDebt, isPartnerView]);
 
   const handleOpenDebt = () => {
     openModal(
@@ -112,6 +129,7 @@ function AppShellInner({
     try {
       await api.logout();
       await clearSavedApiData();
+      broadcastAuthEvent('logout');
       showToast('Logged out');
       setAuthState('guest');
       router.replace('/login');
@@ -120,9 +138,24 @@ function AppShellInner({
     }
   };
 
-  const isLoginPage = pathname === '/login';
+  const handleResetDemo = async () => {
+    setResettingDemo(true);
+    try {
+      await api.resetDemo();
+      await clearSavedApiData();
+      if (me?.id) setOfflineUser(me.id);
+      setView('me');
+      await refreshAppData();
+      showToast('Demo sandbox reset', 'success');
+      window.location.reload();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to reset demo', 'error');
+    } finally {
+      setResettingDemo(false);
+    }
+  };
 
-  if (isLoginPage) {
+  if (isAuthRoutePath(pathname)) {
     return <main className="app-container">{children}</main>;
   }
 
@@ -238,7 +271,10 @@ function AppShellInner({
                 </span>
               </Link>
             ) : null}
-            <OfflineStatus userId={me?.id ?? null} />
+            <OfflineStatus
+              userId={me?.id ?? null}
+              onAccountMismatch={onAccountMismatch}
+            />
             <button
               id="debt-badge"
               className="chip chip-danger"
@@ -277,6 +313,35 @@ function AppShellInner({
         </div>
       </header>
 
+      {isDemo && authState === 'authed' ? (
+        <div className="partner-banner" role="status" id="demo-banner">
+          <div className="partner-banner-inner" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            <span>
+              Demo sandbox · synthetic data
+              {demoExpiresAt ? ` · expires ${new Date(demoExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+            </span>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button
+                id="demo-reset-btn"
+                type="button"
+                className="partner-banner-btn"
+                disabled={resettingDemo}
+                onClick={handleResetDemo}
+              >
+                {resettingDemo ? 'Resetting...' : 'Reset demo'}
+              </button>
+              <button
+                type="button"
+                className="partner-banner-btn"
+                onClick={handleLogout}
+              >
+                Exit demo
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {isPartnerView && pathname !== '/settings' ? (
         <div className="partner-banner" role="status">
           <div className="partner-banner-inner">
@@ -308,7 +373,7 @@ export function AppShell({ children }: AppShellProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [authState, setAuthState] = useState<AuthState>(() =>
-    pathname === '/login' ? 'guest' : 'checking'
+    isAuthRoutePath(pathname) ? 'guest' : 'checking'
   );
   const redirectingRef = useRef(false);
 
@@ -321,13 +386,15 @@ export function AppShell({ children }: AppShellProps) {
   }, []);
 
   const handleUnauthorized = useCallback(() => {
+    void clearSavedApiData();
     setAuthState('guest');
     if (!redirectingRef.current) {
       redirectingRef.current = true;
-      // Keep text shared into /capture so it isn't lost behind the sign-in page.
-      if (window.location.pathname === '/capture') {
+      // Preserve /capture or /settings?partner_invite=... across sign-in.
+      const candidate = window.location.pathname + window.location.search;
+      if (safeAfterLogin(candidate)) {
         try {
-          sessionStorage.setItem(AFTER_LOGIN_KEY, window.location.pathname + window.location.search);
+          sessionStorage.setItem(AFTER_LOGIN_KEY, candidate);
         } catch {
           // Storage unavailable: the shared text is lost, the app still works.
         }
@@ -336,12 +403,34 @@ export function AppShell({ children }: AppShellProps) {
     }
   }, [router]);
 
+  const handleAccountMismatch = useCallback(() => {
+    void clearSavedApiData().then(() => {
+      window.location.reload();
+    });
+  }, []);
+
+  // Multi-tab auth isolation: if another tab signs out, expires, or switches accounts,
+  // clear local caches immediately and resync this tab.
+  useEffect(() => {
+    return subscribeAuthEvents((action) => {
+      void clearSavedApiData();
+      if (action === 'logout' || action === 'expired') {
+        setAuthState('guest');
+        if (!isAuthRoutePath(pathname)) {
+          router.replace('/login');
+        }
+      } else if (action === 'login') {
+        window.location.reload();
+      }
+    });
+  }, [pathname, router]);
+
   useEffect(() => {
     setMounted(true);
 
     setOnUnauthorized(handleUnauthorized);
 
-    if (pathname === '/login') {
+    if (isAuthRoutePath(pathname)) {
       setAuthState('guest');
       redirectingRef.current = false;
       return;
@@ -391,6 +480,7 @@ export function AppShell({ children }: AppShellProps) {
             <AppShellInner
               authState={authState}
               setAuthState={setAuthState}
+              onAccountMismatch={handleAccountMismatch}
             >
               {children}
             </AppShellInner>

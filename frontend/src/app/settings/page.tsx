@@ -9,6 +9,8 @@ import { useToast } from '@/components/providers/ToastProvider';
 import { useModal } from '@/components/providers/ModalProvider';
 import { Icon } from '@/components/Icon';
 import { CategoryModal } from '@/components/modals/CategoryModal';
+import { AccountSettings } from '@/components/settings/AccountSettings';
+import { PartnerSettings } from '@/components/settings/PartnerSettings';
 import { RemindersSettings } from '@/components/settings/RemindersSettings';
 import { CountdownsSettings } from '@/components/settings/CountdownsSettings';
 
@@ -432,6 +434,10 @@ export default function SettingsPage() {
       {today ? (
         <CountdownsSettings categories={categories} today={today} />
       ) : null}
+
+      <PartnerSettings />
+
+      <AccountSettings />
     </div>
   );
 }

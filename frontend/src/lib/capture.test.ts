@@ -42,9 +42,11 @@ describe('captureDraft', () => {
 });
 
 describe('safeAfterLogin', () => {
-  it('only allows /capture URLs', () => {
+  it('only allows /capture and /settings?partner_invite URLs', () => {
     expect(safeAfterLogin('/capture?text=hi')).toBe('/capture?text=hi');
     expect(safeAfterLogin('/capture')).toBe('/capture');
+    expect(safeAfterLogin('/settings?partner_invite=deadbeef1234')).toBe('/settings?partner_invite=deadbeef1234');
+    expect(safeAfterLogin('/settings?partner_invite=bad/path')).toBeNull();
     expect(safeAfterLogin('//evil.example/capture')).toBeNull();
     expect(safeAfterLogin('https://evil.example')).toBeNull();
     expect(safeAfterLogin('/settings')).toBeNull();
