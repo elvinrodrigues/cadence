@@ -14,7 +14,7 @@ import {
   minutesToHHMM,
   nowMinutesIntoDay,
   slotInGap,
-  untrackedGaps,
+  visualUntrackedGaps,
 } from '@/lib/today-layout';
 import { BlockCard } from './BlockCard';
 
@@ -95,11 +95,11 @@ export function TimelineGrid({
     return startHour * 60 + ((clientY - rect.top) / hourH) * 60;
   };
 
-  // Untracked gaps in elapsed window (minGap 15) - none in readOnly
+  // Visual untracked gaps in elapsed window (minGap 15) — split around skipped cards so boxes never overlap.
   const elapsed = elapsedAwakeWindow(viewDate, currentDate, nowMin, settings);
   const untracked =
     !readOnly && elapsed && elapsed.end > elapsed.start
-      ? untrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
+      ? visualUntrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
       : [];
 
   // Future free slots - none in readOnly
@@ -133,15 +133,17 @@ export function TimelineGrid({
 
       <div ref={laneRef} className="tg-lane">
         {untracked.map((gap) => {
-          const top = y(gap.start) + 2;
-          const height = Math.max(20, y(gap.end) - y(gap.start) - 4);
+          const slotH = y(gap.end) - y(gap.start);
+          const compact = slotH < 26;
+          const top = compact ? y(gap.start) + 1 : y(gap.start) + 2;
+          const height = compact ? Math.max(12, slotH - 2) : slotH - 4;
           const label = `Untracked · ${formatSpan(gap.end - gap.start)} · log what you did`;
 
           return (
             <button
               key={`untracked-${gap.start}`}
               type="button"
-              className="tg-untracked"
+              className={`tg-untracked${compact ? ' is-compact' : ''}`}
               style={{ top: `${top}px`, height: `${height}px` }}
               aria-label={label}
               onClick={() => {

@@ -9,6 +9,7 @@ import {
   slotInGap,
   accountedMinutes,
   untrackedGaps,
+  visualUntrackedGaps,
   elapsedAwakeWindow,
   logPrefill,
   withActualWake,
@@ -278,6 +279,18 @@ describe('today-layout', () => {
       // In window 540 - 600, covered by the debt block -> no untracked gaps
       const gaps = untrackedGaps(dateStr, blocks, 540, 600, 15);
       expect(gaps).toEqual([]);
+    });
+
+    it('visualUntrackedGaps splits around skipped blocks so cards never overlap', () => {
+      const blocks = [
+        { status: 'done', start_at: '2026-11-20T09:00:00+05:30', end_at: '2026-11-20T10:00:00+05:30' },
+        { status: 'skipped', start_at: '2026-11-20T10:30:00+05:30', end_at: '2026-11-20T11:30:00+05:30' },
+        { status: 'done', start_at: '2026-11-20T12:00:00+05:30', end_at: '2026-11-20T13:00:00+05:30' },
+      ];
+      expect(visualUntrackedGaps(dateStr, blocks, 540, 780, 15)).toEqual([
+        { start: 600, end: 630 },
+        { start: 690, end: 720 },
+      ]);
     });
   });
 

@@ -178,18 +178,18 @@ export function accountedMinutes(
   return total;
 }
 
-// Gaps in [from, to] not covered by any block except skipped ones (planned-but-unresolved blocks DO cover their time — they already show as debt). Return {start, end} in minutes.
-export function untrackedGaps(
+function computeOpenGaps(
   dateStr: string,
   blocks: Array<{ status: string; start_at: string; end_at: string }>,
   from: number,
   to: number,
-  minGap = 15
+  minGap: number,
+  coverSkipped: boolean
 ): FreeGap[] {
   if (to <= from) return [];
 
   const spans = blocks
-    .filter((b) => b.status !== 'skipped')
+    .filter((b) => coverSkipped || b.status !== 'skipped')
     .map((b) => [
       Math.max(from, minutesIntoDay(dateStr, b.start_at)),
       Math.min(to, minutesIntoDay(dateStr, b.end_at)),
@@ -225,6 +225,29 @@ export function untrackedGaps(
   }
 
   return gaps;
+}
+
+// Gaps in [from, to] not covered by any block except skipped ones (planned-but-unresolved blocks DO cover their time — they already show as debt). Return {start, end} in minutes.
+export function untrackedGaps(
+  dateStr: string,
+  blocks: Array<{ status: string; start_at: string; end_at: string }>,
+  from: number,
+  to: number,
+  minGap = 15
+): FreeGap[] {
+  return computeOpenGaps(dateStr, blocks, from, to, minGap, false);
+}
+
+// Visual gap overlays for timelines: splits around all rendered block cards (including skipped blocks)
+// so dashed untracked boxes never paint behind or overlap skipped cards.
+export function visualUntrackedGaps(
+  dateStr: string,
+  blocks: Array<{ status: string; start_at: string; end_at: string }>,
+  from: number,
+  to: number,
+  minGap = 15
+): FreeGap[] {
+  return computeOpenGaps(dateStr, blocks, from, to, minGap, true);
 }
 
 // For a past day the whole awake window; for today [wake, min(nowMin, bed)]; for a future day null.

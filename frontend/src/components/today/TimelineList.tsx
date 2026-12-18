@@ -12,7 +12,7 @@ import {
   minutesIntoDay,
   minutesToHHMM,
   nowMinutesIntoDay,
-  untrackedGaps,
+  visualUntrackedGaps,
 } from '@/lib/today-layout';
 import { formatTimeKolkata } from '@/lib/timezone';
 import { Icon } from '@/components/Icon';
@@ -60,11 +60,11 @@ export function TimelineList({
   const nowMin = nowMinutesIntoDay(viewDate, now);
   const { wake, bed } = awakeWindow(settings);
 
-  // Untracked gaps in elapsed window (minGap 15) - none in readOnly
+  // Visual untracked gaps in elapsed window (minGap 15) — split around skipped cards so list items never overlap skipped intervals.
   const elapsed = elapsedAwakeWindow(viewDate, currentDate, nowMin, settings);
   const untracked =
     !readOnly && elapsed && elapsed.end > elapsed.start
-      ? untrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
+      ? visualUntrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
       : [];
 
   // Future free slots (minGap 45) - none in readOnly

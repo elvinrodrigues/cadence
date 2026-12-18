@@ -313,51 +313,53 @@ function AppShellInner({
         </div>
       </header>
 
-      {isDemo && authState === 'authed' ? (
-        <div className="partner-banner" role="status" id="demo-banner">
-          <div className="partner-banner-inner" style={{ gap: '8px', flexWrap: 'wrap' }}>
-            <span>
-              Demo sandbox · synthetic data
-              {demoExpiresAt ? ` · expires ${new Date(demoExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
-            </span>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+      <div className="shell-banners">
+        {isDemo && authState === 'authed' ? (
+          <div className="partner-banner" role="status" id="demo-banner">
+            <div className="partner-banner-inner" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <span>
+                Demo sandbox · synthetic data
+                {demoExpiresAt ? ` · expires ${new Date(demoExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+              </span>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button
+                  id="demo-reset-btn"
+                  type="button"
+                  className="partner-banner-btn"
+                  disabled={resettingDemo}
+                  onClick={handleResetDemo}
+                >
+                  {resettingDemo ? 'Resetting...' : 'Reset demo'}
+                </button>
+                <button
+                  type="button"
+                  className="partner-banner-btn"
+                  onClick={handleLogout}
+                >
+                  Exit demo
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {isPartnerView && pathname !== '/settings' ? (
+          <div className="partner-banner" role="status">
+            <div className="partner-banner-inner">
+              <span>
+                Viewing {partnerLabel}&apos;s schedule · read-only
+              </span>
               <button
-                id="demo-reset-btn"
                 type="button"
                 className="partner-banner-btn"
-                disabled={resettingDemo}
-                onClick={handleResetDemo}
+                onClick={() => setView('me')}
               >
-                {resettingDemo ? 'Resetting...' : 'Reset demo'}
-              </button>
-              <button
-                type="button"
-                className="partner-banner-btn"
-                onClick={handleLogout}
-              >
-                Exit demo
+                Back to mine
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
-
-      {isPartnerView && pathname !== '/settings' ? (
-        <div className="partner-banner" role="status">
-          <div className="partner-banner-inner">
-            <span>
-              Viewing {partnerLabel}&apos;s schedule · read-only
-            </span>
-            <button
-              type="button"
-              className="partner-banner-btn"
-              onClick={() => setView('me')}
-            >
-              Back to mine
-            </button>
-          </div>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       {authState === 'authed' ? (
         <main className="app-container">{children}</main>

@@ -40,7 +40,7 @@ export function HabitsWidget({
       <div className="habit-chips">
         {habits.length === 0 ? (
           <div className="habits-empty">
-            No habits yet. Add up to 5 you want to keep daily.
+            {readOnly ? 'No habits tracked yet.' : 'No habits yet. Add up to 5 you want to keep daily.'}
           </div>
         ) : (
           habits.map((h) => {
