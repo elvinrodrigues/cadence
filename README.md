@@ -4,9 +4,9 @@ A mobile-first day planner and accountability tracker: **plan → do → review*
 
 You plan your day in time blocks, mark each block done, partial, or skipped (with a reason), and Cadence shows honestly where the day went: what remained untracked, what slipped, and how your week compares to your targets. It ships as an installable PWA with Web Push reminders, an offline queue, invite-only or configurable multi-user auth, and a read-only partner view.
 
-<!-- TODO: Add verified public Try Demo URL once deployed -->
+**[Try the live demo](https://cadence.elvinrodrigues.in)** · [Run it locally](#try-demo-locally)
 
-> **Try Demo locally:** Run an isolated demo sandbox with synthetic data (`DEMO_MODE=true`) in two commands — see [Try Demo locally](#try-demo-locally) below.
+Select **Try Demo** to open a temporary workspace without signing up. Explore today's schedule, compare weekly targets with completed work, or switch to Maya's read-only partner view. All demo data is synthetic.
 
 | Today | Week |
 |---|---|
