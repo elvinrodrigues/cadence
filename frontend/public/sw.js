@@ -3,11 +3,11 @@
 // API reads are network first: the live answer is always used when the server can be reached;
 // the last answer is kept only so the planner can still be read offline.
 
-const VERSION = 'cadence-v6';
-// Saved API answers live in their own cache (cleared on sign-in/out by the page).
+const VERSION = 'cadence-v7';
+// Saved API answers live in their own cache (cleared on sign-in/out/401 by the page and SW).
 const API_CACHE = 'cadence-api';
 const API_TIMEOUT_MS = 6000;
-const SHELL = ['/', '/now', '/tasks', '/week', '/upcoming', '/review', '/capture', '/login', '/manifest.json', '/icon-192.png'];
+const SHELL = ['/', '/now', '/tasks', '/week', '/upcoming', '/review', '/capture', '/login', '/register', '/manifest.json', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -23,15 +23,40 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CLEAR_API_CACHE') {
+    event.waitUntil(caches.delete(API_CACHE));
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Any auth state transition clears cached API responses immediately so data never crosses accounts.
+  if (req.method !== 'GET') {
+    if (
+      url.pathname === '/api/auth/logout' ||
+      url.pathname === '/api/auth/logout-all' ||
+      url.pathname === '/api/auth/login' ||
+      url.pathname === '/api/auth/register'
+    ) {
+      caches.delete(API_CACHE).catch(() => {});
+    }
+    return;
+  }
+
   if (url.pathname.startsWith('/api/')) {
-    // Never keep sign-in actions or device data; who is signed in (/api/auth/me) and
-    // everything else can be read offline.
-    if ((url.pathname.startsWith('/api/auth/') && url.pathname !== '/api/auth/me') || url.pathname.startsWith('/api/push/')) return;
+    // Never keep sign-in actions, partner invitation endpoints, or device data;
+    // who is signed in (/api/auth/me) and schedule reads can be read offline.
+    if (
+      (url.pathname.startsWith('/api/auth/') && url.pathname !== '/api/auth/me') ||
+      url.pathname.startsWith('/api/partner') ||
+      url.pathname.startsWith('/api/push/')
+    ) {
+      return;
+    }
     event.respondWith(apiNetworkFirst(req));
     return;
   }
@@ -77,6 +102,10 @@ async function apiNetworkFirst(req) {
       fetch(req),
       new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), API_TIMEOUT_MS)),
     ]);
+    if (res.status === 401) {
+      caches.delete(API_CACHE).catch(() => {});
+      return res;
+    }
     if (res.ok) cache.put(req, res.clone()).catch(() => {});
     return res;
   } catch {
@@ -129,12 +158,30 @@ async function openApp(url) {
   return self.clients.openWindow(target);
 }
 
+async function getSwCSRFToken() {
+  try {
+    if (self.cookieStore && typeof self.cookieStore.get === 'function') {
+      const c = await self.cookieStore.get('cadence_csrf');
+      if (c && c.value) return c.value;
+    }
+  } catch {
+    // Fallback to /api/auth/me below
+  }
+  const meRes = await fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' });
+  if (!meRes.ok) throw new Error(String(meRes.status));
+  const me = await meRes.json().catch(() => ({}));
+  return typeof me.csrf_token === 'string' ? me.csrf_token : '';
+}
+
 async function markBlock(blockId, status, fallbackUrl) {
   try {
+    const csrf = await getSwCSRFToken();
+    const headers = { 'Content-Type': 'application/json' };
+    if (csrf) headers['X-CSRF-Token'] = csrf;
     const res = await fetch(`/api/blocks/${blockId}/status`, {
       method: 'PATCH',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ status }),
     });
     if (!res.ok) throw new Error(String(res.status));
@@ -171,10 +218,13 @@ self.addEventListener('pushsubscriptionchange', (event) => {
     const raw = atob((publicKey + padding).replace(/-/g, '+').replace(/_/g, '/'));
     const key = Uint8Array.from(raw, (c) => c.charCodeAt(0));
     const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const csrf = await getSwCSRFToken().catch(() => '');
+    const headers = { 'Content-Type': 'application/json' };
+    if (csrf) headers['X-CSRF-Token'] = csrf;
     await fetch('/api/push/subscriptions', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(sub.toJSON()),
     });
   })());

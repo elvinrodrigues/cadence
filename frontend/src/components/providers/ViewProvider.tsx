@@ -14,11 +14,14 @@ import { api, ApiError, PublicUser, ViewAs } from '@/lib/api';
 interface ViewContextValue {
   me: PublicUser | null;
   partner: PublicUser | null;
+  isDemo: boolean;
+  demoExpiresAt: string | null;
   view: ViewAs;
   setView: (view: ViewAs) => void;
   isPartnerView: boolean;
   // Name to show for the partner ("Her", the display name, or the username).
   partnerLabel: string;
+  refreshMe: () => Promise<void>;
 }
 
 const ViewContext = createContext<ViewContextValue | null>(null);
@@ -47,15 +50,41 @@ export function ViewProvider({
 }) {
   const [me, setMe] = useState<PublicUser | null>(null);
   const [partner, setPartner] = useState<PublicUser | null>(null);
+  const [isDemo, setIsDemo] = useState(false);
+  const [demoExpiresAt, setDemoExpiresAt] = useState<string | null>(null);
   const [view, setViewState] = useState<ViewAs>('me');
   // Pages wait for this, so they load the right person's data the first time
   // (otherwise a restored partner view would briefly show your own data).
   const [loaded, setLoaded] = useState(false);
 
+  const refreshMe = useCallback(async () => {
+    if (!authenticated) return;
+    try {
+      const res = await api.getMe();
+      setMe(res.user);
+      setPartner(res.partner);
+      setIsDemo(Boolean(res.demo));
+      setDemoExpiresAt(res.demo_expires_at ?? null);
+      if (!res.partner) {
+        setViewState('me');
+        try {
+          sessionStorage.removeItem(STORAGE_KEY);
+        } catch {
+          // Ignore storage error
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      console.warn('Failed to refresh account:', err);
+    }
+  }, [authenticated]);
+
   useEffect(() => {
     if (!authenticated) {
       setMe(null);
       setPartner(null);
+      setIsDemo(false);
+      setDemoExpiresAt(null);
       setViewState('me');
       setLoaded(false);
       return;
@@ -67,6 +96,8 @@ export function ViewProvider({
         if (!active) return;
         setMe(res.user);
         setPartner(res.partner);
+        setIsDemo(Boolean(res.demo));
+        setDemoExpiresAt(res.demo_expires_at ?? null);
         // Restore the last view in this tab, but never a partner view without a partner.
         setViewState(res.partner ? readStoredView() : 'me');
         setLoaded(true);
@@ -100,12 +131,15 @@ export function ViewProvider({
     () => ({
       me,
       partner,
+      isDemo,
+      demoExpiresAt,
       view: partner ? view : 'me',
       setView,
       isPartnerView: Boolean(partner) && view === 'partner',
       partnerLabel: displayName(partner) || 'Partner',
+      refreshMe,
     }),
-    [me, partner, view, setView]
+    [me, partner, isDemo, demoExpiresAt, view, setView, refreshMe]
   );
 
   if (authenticated && !loaded) {

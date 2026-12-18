@@ -26,6 +26,7 @@ export const QUEUE_KEY = 'cadence.offline-queue';
 export const QUEUE_EVENT = 'cadence:offline-queue';
 export const SYNCED_EVENT = 'cadence:synced';
 export const STATE_EVENT = 'cadence:offline-state';
+export const ACCOUNT_MISMATCH_EVENT = 'cadence:account-mismatch';
 export const OFFLINE_HEADER = 'X-Cadence-Offline';
 export const API_CACHE = 'cadence-api';
 
@@ -37,6 +38,10 @@ let currentUid: number | null = null;
 /** The signed-in user; queued actions are only replayed for the user who made them. */
 export function setOfflineUser(uid: number | null): void {
   currentUid = uid;
+}
+
+export function getOfflineUser(): number | null {
+  return currentUid;
 }
 
 export function readQueue(): QueuedOp[] {
@@ -62,13 +67,17 @@ function writeQueue(ops: QueuedOp[]): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(QUEUE_EVENT));
 }
 
-/** Queued actions of the signed-in user, oldest first. */
+/** Queued actions of the signed-in user, oldest first. Never returns items when signed out. */
 export function pendingOps(): QueuedOp[] {
+  if (currentUid == null) return [];
   return readQueue().filter((op) => op.uid === currentUid);
 }
 
 let seq = 0;
 export function enqueue(op: Omit<QueuedOp, 'id' | 'uid'>): QueuedOp {
+  if (currentUid == null) {
+    throw new Error('Cannot queue offline action when signed out');
+  }
   const full: QueuedOp = { ...op, id: `${Date.now()}-${seq++}`, uid: currentUid };
   writeQueue([...readQueue(), full]);
   return full;
@@ -201,6 +210,10 @@ export function rememberBlocks(data: unknown): void {
 
 export function seenBlock(id: number): Block | undefined {
   return seenBlocks.get(id);
+}
+
+export function clearSeenBlocks(): void {
+  seenBlocks.clear();
 }
 
 // ---------- connection state for the header chip ----------

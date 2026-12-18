@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ACCOUNT_MISMATCH_EVENT,
   QUEUE_EVENT,
   STATE_EVENT,
   SYNCED_EVENT,
@@ -33,7 +34,13 @@ export function useOnSynced(cb: () => void): void {
  * Header chip ("Offline · 2 waiting", "Syncing…") plus the sync loop: replays queued actions
  * when the app regains the network, comes back to the foreground, or every 20s while some wait.
  */
-export function OfflineStatus({ userId }: { userId: number | null }) {
+export function OfflineStatus({
+  userId,
+  onAccountMismatch,
+}: {
+  userId: number | null;
+  onAccountMismatch?: () => void;
+}) {
   const { showToast } = useToast();
   const [pending, setPending] = useState(0);
   const [state, setState] = useState(offlineState());
@@ -69,6 +76,10 @@ export function OfflineStatus({ userId }: { userId: number | null }) {
         showToast(`Couldn't sync "${f.label}": ${f.error}`, 'error');
       }
     };
+    const onMismatch = () => {
+      showToast('Signed-in account changed; reloading', 'error');
+      onAccountMismatch?.();
+    };
 
     setBrowserOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
     window.addEventListener(QUEUE_EVENT, onQueue);
@@ -76,6 +87,7 @@ export function OfflineStatus({ userId }: { userId: number | null }) {
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener(SYNCED_EVENT, onSynced);
+    window.addEventListener(ACCOUNT_MISMATCH_EVENT, onMismatch);
     document.addEventListener('visibilitychange', onVisible);
     // Another tab may have changed the queue.
     window.addEventListener('storage', onQueue);
@@ -87,11 +99,12 @@ export function OfflineStatus({ userId }: { userId: number | null }) {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener(SYNCED_EVENT, onSynced);
+      window.removeEventListener(ACCOUNT_MISMATCH_EVENT, onMismatch);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('storage', onQueue);
       clearInterval(timer);
     };
-  }, [userId, showToast]);
+  }, [userId, showToast, onAccountMismatch]);
 
   const offline = browserOffline || state.offline;
   if (!offline && pending === 0 && !state.syncing) return null;
