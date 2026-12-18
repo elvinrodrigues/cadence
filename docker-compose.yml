@@ -32,10 +32,11 @@ services:
       PORT: "8080"
       APP_ENV: "production"
       DATABASE_URL: "postgres://cadence:${POSTGRES_PASSWORD:-cadence}@postgres:5432/cadence?sslmode=disable"
-      AUTH_PASSWORD_HASH: "${AUTH_PASSWORD_HASH:?set AUTH_PASSWORD_HASH in .env (go run cmd/hash/main.go <password>)}"
+      ALLOW_PUBLIC_SIGNUP: "${ALLOW_PUBLIC_SIGNUP:-false}"
       TRUSTED_PROXY: "${TRUSTED_PROXY:-false}"
       TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       CLIENT_IP_HEADER: "${CLIENT_IP_HEADER:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-https://localhost}"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
       interval: 5s

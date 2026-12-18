@@ -1,4 +1,4 @@
-.PHONY: run test db-up db-down build clean hash backup web-dev web-build deploy
+.PHONY: run test db-up db-down build clean backup web-dev web-build deploy
 
 run:
 	@if [ ! -d "frontend/out" ]; then echo "Hint: frontend/out does not exist. Run 'make web-build' or build the frontend to serve static assets."; fi
@@ -18,9 +18,6 @@ build:
 
 clean:
 	rm -rf bin/
-
-hash:
-	go run ./cmd/hash/main.go
 
 backup:
 	./scripts/backup.sh

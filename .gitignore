@@ -26,6 +26,13 @@ vendor/
 
 # Backups
 backups/
+*.sql.gz
+*.dump
+
+# Local AI / QA tooling artifacts (keep out of public repo)
+.claude/
+.qa-assets/
+qa-report.md
 
 # Frontend
 frontend/node_modules/

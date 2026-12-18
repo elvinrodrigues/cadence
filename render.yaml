@@ -1,5 +1,7 @@
-# Render Blueprint: New > Blueprint > pick this repo.
+# Render Blueprint (Private Instance): New > Blueprint > pick this repo.
 # Secrets marked `sync: false` are asked for once in the Render dashboard and never stored in git.
+# For a separate Interviewer Demo deployment on its own free workspace and empty database,
+# use render.demo.yaml (kept separate so two services do not share one 750h/month free workspace).
 services:
   - type: web
     name: cadence
@@ -12,11 +14,15 @@ services:
     envVars:
       - key: APP_ENV
         value: production
+      - key: ALLOW_PUBLIC_SIGNUP
+        value: "false"
+      - key: DEMO_MODE
+        value: "false"
       - key: TRUSTED_PROXY
         value: "true"
       - key: CLIENT_IP_HEADER
         value: True-Client-IP
-      - key: AUTH_PASSWORD_HASH
-        sync: false
       - key: DATABASE_URL
+        sync: false
+      - key: PUBLIC_URL
         sync: false

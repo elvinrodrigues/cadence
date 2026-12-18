@@ -1,0 +1,31 @@
+# Render Blueprint (Public Interviewer Demo): deploy in its own Render workspace
+# backed by a dedicated, empty PostgreSQL database initialized with `cadence demo-init`.
+# Never point this service at a private production database.
+services:
+  - type: web
+    name: cadence-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: ALLOW_PUBLIC_SIGNUP
+        value: "false"
+      - key: DEMO_SESSION_TTL
+        value: 2h
+      - key: DEMO_MAX_VISITORS
+        value: "40"
+      - key: TRUSTED_PROXY
+        value: "true"
+      - key: CLIENT_IP_HEADER
+        value: True-Client-IP
+      - key: DATABASE_URL
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
