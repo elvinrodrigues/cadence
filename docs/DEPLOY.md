@@ -1,45 +1,68 @@
 # Deployment Guide
 
-This guide covers deploying Cadence across different environments: local Docker Compose, Render + Neon (free tier), and a VPS with Caddy.
+This guide covers deploying Cadence across different environments: local Docker Compose, a Linux VPS behind Caddy, and Render + Neon (free tier), for both **private** instances and **isolated demo** instances.
 
 ---
 
-## 1. Local
+## 1. Local Development & Docker Compose
 
-Run Cadence locally with Docker Compose:
+### Private Mode (Default)
 
-1. Create a `.env` file from `.env.example`:
+1. Create `.env` from `.env.example`:
    ```bash
    cp .env.example .env
    ```
-2. Generate a password hash with `go run ./cmd/hash/main.go` (type the password at the prompt so it stays out of shell history), then set it in `.env` as `AUTH_PASSWORD_HASH='<hash>'` in single quotes (to prevent shell expansion of `$2a$...`):
+2. Start PostgreSQL and provision your initial account (private mode is invite-only by default):
    ```bash
-   AUTH_PASSWORD_HASH='$2a$10$...'
+   docker compose up -d postgres
+   docker compose run --rm app bootstrap -username yourname -display "Your Name"
    ```
 3. Start the application:
    ```bash
    docker compose up -d --build
    ```
-4. Access the web interface at [http://localhost:8080](http://localhost:8080).
+4. Open [http://localhost:8080](http://localhost:8080).
+
+To invite another person when `ALLOW_PUBLIC_SIGNUP=false`, issue a single-use expiring link:
+```bash
+docker compose exec app /app/cadence invite -ttl 24h
+```
+To reset a forgotten password from the server (atomically revokes all active sessions for that user):
+```bash
+docker compose exec app /app/cadence passwd -username yourname
+```
+
+### Local Demo Mode
+
+Run an isolated local demo on a separate empty database:
+```bash
+DATABASE_URL="postgres://cadence:cadence@localhost:5432/cadence_demo?sslmode=disable" \
+DEMO_MODE=true go run ./cmd/server demo-init
+
+DEMO_MODE=true \
+DATABASE_URL="postgres://cadence:cadence@localhost:5432/cadence_demo?sslmode=disable" \
+PUBLIC_URL="http://localhost:8080" \
+go run ./cmd/server
+```
+Open [http://localhost:8080/login](http://localhost:8080/login) and click **Try Demo**.
 
 ---
 
-## 2. Your own VPS (current production setup)
+## 2. Linux VPS with Caddy + Docker
 
-Production runs on a VPS that already has Caddy and Docker, at `https://cadence.elvinrodrigues.dev`.
-No Docker Compose and no registry: the image is built on your machine and copied over SSH.
+A single-host production layout builds the Docker image locally and ships it over SSH (`scripts/deploy-vps.sh` and `deploy/vps/run.sh`, configured via `VPS_HOST`), with Caddy terminating TLS in front of `127.0.0.1:8080`.
 
-**Layout on the VPS (`~/cadence`, mode 700):**
-- `db.env` — `POSTGRES_PASSWORD=...` (random, generated on the VPS)
-- `app.env` — `APP_ENV=production`, `PORT=8080`, `DATABASE_URL=postgres://cadence:<pw>@cadence-db:5432/cadence?sslmode=disable`, `AUTH_PASSWORD_HASH=<hash>` (no quotes in env files), `TRUSTED_PROXY=true`, `TRUSTED_PROXY_HOPS=1`, `PUBLIC_URL=https://cadence.elvinrodrigues.dev` (sender address for push reminders)
-- `run.sh`, `backup.sh` — copied from `deploy/vps/` on every deploy
+**Server layout (`~/cadence`, mode `700`):**
+- `db.env` — `POSTGRES_PASSWORD=...` (generated on the server)
+- `app.env` — `APP_ENV=production`, `PORT=8080`, `DATABASE_URL=postgres://cadence:<pw>@cadence-db:5432/cadence?sslmode=disable`, `ALLOW_PUBLIC_SIGNUP=false`, `DEMO_MODE=false`, `TRUSTED_PROXY=true`, `TRUSTED_PROXY_HOPS=1`, `PUBLIC_URL=https://cadence.example.com`
+- `run.sh`, `backup.sh` — copied from `deploy/vps/` on deploy
 - `backups/` — nightly dumps, newest 14 kept
 
-**Containers:** `cadence-db` (postgres:16-alpine, 256 MB limit, not published) and `cadence-app` (128 MB limit, `127.0.0.1:8080`) on a private `cadence` Docker network, both `--restart unless-stopped`.
+**Containers:** `cadence-db` (`postgres:16-alpine`, 256 MB limit, internal network only) and `cadence-app` (128 MB limit, bound to `127.0.0.1:8080`, `GOMEMLIMIT` defaulted to `96 MiB` and Argon2id hashing serialized via `MaxConcurrentHashes = 1`).
 
-**Caddy** (`/etc/caddy/Caddyfile`) has a site block that terminates HTTPS:
+**Caddy** (`/etc/caddy/Caddyfile`):
 ```caddy
-cadence.elvinrodrigues.dev {
+cadence.example.com {
     encode zstd gzip
     request_body {
         max_size 1MB
@@ -47,124 +70,96 @@ cadence.elvinrodrigues.dev {
     reverse_proxy 127.0.0.1:8080
 }
 ```
-The DNS record should be **DNS only** (grey cloud in Cloudflare) so the login rate limit sees real client IPs.
-
-**Deploy an update:**
-```bash
-make deploy
-```
-This builds the image, copies it to the `vps` SSH host, restarts the app container and waits for `/healthz`. The previous image is kept for rollback (`sudo ~/cadence/run.sh <previous-tag>` on the VPS; `sudo docker images cadence-app` lists tags).
-
-**Backups:** cron runs `sudo ~/cadence/backup.sh` at 03:15 UTC. Restore with
-`gunzip -c backups/<file>.sql.gz | sudo docker exec -i cadence-db psql -U cadence -d cadence`.
+> HTTPS is required in production because `cadence_session` and `cadence_csrf` cookies use `Secure`. Keep DNS proxying disabled (DNS-only) if an upstream CDN would otherwise hide client IPs from rate limiting, or configure `CLIENT_IP_HEADER` / `TRUSTED_PROXY_HOPS`.
 
 ---
 
-## 3. Render + Neon (free)
+## 3. Render + Neon (Free Tier)
 
-Deploy Cadence completely free using Neon for PostgreSQL and Render for application hosting.
+### Private Instance (`render.yaml`)
 
-### Neon Database Setup
-1. Create a free project on [Neon](https://neon.tech) in region **Singapore** (`aws-ap-southeast-1`).
-2. Copy the **direct** (non-pooled) connection string — turn off "Connection pooling" in the connect dialog. It includes `sslmode=require`.
-   Cadence runs its migrations under a session-level advisory lock, which is not reliable through the pooled (PgBouncer transaction mode) endpoint. A single small app needs only a handful of direct connections.
+1. Create a free PostgreSQL project on [Neon](https://neon.tech) and copy the **direct** (non-pooled) connection string (`sslmode=require`). Cadence uses session-level advisory locks during `golang-migrate`, which require a direct connection rather than a transaction-pooled endpoint.
+2. In Render choose **New → Blueprint** and select `render.yaml` (`APP_ENV=production`, `ALLOW_PUBLIC_SIGNUP=false`, `DEMO_MODE=false`, `TRUSTED_PROXY=true`, `CLIENT_IP_HEADER=True-Client-IP`).
+3. Supply `DATABASE_URL` and `PUBLIC_URL` (`https://<service>.onrender.com`).
+4. Before logging in on a fresh database, provision the first user locally against the direct `DATABASE_URL`:
+   ```bash
+   DATABASE_URL="postgres://..." go run ./cmd/server bootstrap -username yourname -display "Your Name"
+   ```
 
-### Render Web Service Setup (Blueprint)
-The repo contains `render.yaml`, so Render can create the service for you:
-1. In Render choose **New → Blueprint**, connect GitHub and pick this repository.
-2. Render reads `render.yaml`: Docker runtime, **Free** plan, region **Singapore**, health check `/healthz`, auto-deploy on every push to `main`, and `APP_ENV`, `TRUSTED_PROXY`, `CLIENT_IP_HEADER` preset.
-3. It asks for the two secrets:
-   - `AUTH_PASSWORD_HASH`: your bcrypt hash (**no quotes** in Render's UI)
-   - `DATABASE_URL`: the direct Neon connection string
-   - `PUBLIC_URL`: your app's https address (used as the sender for push reminders)
-4. Apply. The first build takes a few minutes; the app is then at `https://<service-name>.onrender.com`.
+### Separate Interviewer Demo Instance (`render.demo.yaml`)
 
-To set it up by hand instead: New → Web Service → this repo → Docker runtime, Singapore, Free, health check path `/healthz`, and the same five environment variables.
+Keep the demo completely separate from any private database or Render workspace (Render's 750 free instance hours/month cover one 24/7 service per workspace):
 
-### Keep-Alive
-- Render puts free web services to sleep after 15 minutes of inactivity.
-- Configure a free uptime monitor (e.g. UptimeRobot, Better Stack, or cron-job.org) to ping `https://<app>.onrender.com/healthz` every 10 minutes.
-- Render provides 750 free instance hours per month per workspace. A single service running 24/7 uses at most 744 hours (31 days × 24 hours), so Cadence **must be the only free service** in that Render workspace to stay free.
-- Neon free-tier databases sleep when idle so the first request after a pause is slower, and `/healthz` deliberately does not touch the database.
-
-### Verify Client IP
-Rate limiting relies on accurate client IP detection to block brute-force attacks:
-1. Attempt login with an incorrect password 6 times consecutively.
-2. Confirm the 6th attempt returns HTTP `429 Too Many Requests`.
-3. Immediately test login from a different network (e.g. mobile hotspot or cellular data) and confirm you are **not** blocked.
-4. If requests from different networks are blocked together, the client IP header is misconfigured: unset `CLIENT_IP_HEADER` and tune `TRUSTED_PROXY_HOPS` instead.
+1. Create a **separate empty** PostgreSQL database (no personal users, no copied backups).
+2. Initialize it explicitly for demo mode:
+   ```bash
+   DEMO_MODE=true DATABASE_URL="postgres://..." go run ./cmd/server demo-init
+   ```
+   (`demo-init` refuses to run if any personal users or records exist.)
+3. Deploy in a separate Render workspace using `render.demo.yaml` (`DEMO_MODE=true`, `ALLOW_PUBLIC_SIGNUP=false`, `DEMO_SESSION_TTL=2h`, `DEMO_MAX_VISITORS=40`).
+4. Startup enforces mutual exclusivity:
+   - `DEMO_MODE=true` refuses to start unless `demo-init` ran and zero personal users exist.
+   - `DEMO_MODE=false` refuses to start against a `demo-init` database.
+   - `DEMO_MODE=true` and `ALLOW_PUBLIC_SIGNUP=true` refuse to load together.
 
 ---
 
-## 4. Any other VM with Docker Compose
+## 4. Migrations, Backups, Rollback & Smoke Tests
 
-Deploy Cadence on a low-cost or free-tier Linux VM (e.g. GCP e2-micro, AWS t4g.small, Hetzner, or DigitalOcean):
+### Pre-Upgrade Checklist (Legacy Instances Moving to Argon2id)
 
-### 1. Install Docker & Configure Swap
-On minimal RAM machines (e.g. 1 GB RAM on e2-micro), configure a 2 GB swap file to prevent OOM errors during builds:
-```bash
-sudo fallocate -l 2G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-```
-Install Docker and Docker Compose following official Docker documentation.
+1. Take a database backup before upgrading:
+   ```bash
+   DATABASE_URL="postgres://..." ./scripts/backup.sh
+   ```
+2. Check whether any existing account lacks a stored password hash (prints usernames only, never hashes):
+   ```bash
+   DATABASE_URL="postgres://..." ./cadence auth-check
+   ```
+3. If any legacy user still relies on the old `AUTH_PASSWORD_HASH` fallback, provision their DB password before cutover:
+   ```bash
+   DATABASE_URL="postgres://..." ./cadence passwd -username <owner_username>
+   DATABASE_URL="postgres://..." ./cadence auth-check
+   ```
+4. Deploy the new container; `RunMigrations` applies `000017_account_security` and `000018_demo_mode` automatically without overwriting existing `password_hash` values, user IDs, schedules, or partner links.
 
-### 2. Deploy Cadence
-Clone the repository, configure `.env`, and start the containers:
-```bash
-git clone <repo-url> cadence
-cd cadence
-cp .env.example .env
-# Edit .env: set AUTH_PASSWORD_HASH, TRUSTED_PROXY=true, TRUSTED_PROXY_HOPS=1
-docker compose up -d --build
-```
+### Backups & Restore
 
-### 3. Caddy Reverse Proxy
-Use Caddy to handle automatic TLS certificates and proxy traffic to Cadence:
-```caddy
-example.com {
-    reverse_proxy 127.0.0.1:8080
-}
-```
-In `.env`, set:
-```bash
-TRUSTED_PROXY=true
-TRUSTED_PROXY_HOPS=1
-```
-> **Note**: HTTPS is strictly required in production because session cookies are created with the `Secure` attribute.
+- Automated or manual backup: `./scripts/backup.sh` (or `deploy/vps/backup.sh` on VPS) writes compressed dumps to `backups/cadence-YYYYmmdd-HHMMSS.sql.gz` and retains the newest 14.
+- Restore:
+  ```bash
+  gunzip -c backups/<file>.sql.gz | psql "$DATABASE_URL"
+  ```
 
----
+### Compatible Rollback Strategy
 
-## 5. Backups
+> **Important (Schema `16` and Argon2id → bcrypt incompatibility):**
+> 1. The previous binary only bundles migrations `000001`–`000016` and fails at startup if left against schema version `17` or `18` (`migration up failed: no migration found for version 18`).
+> 2. The previous binary only verifies bcrypt (`$2a$...`) hashes and rejects `$argon2id$...` hashes created or transparently upgraded on the new release.
 
-Database backups can be taken using the backup script:
+Choose one of two tested rollback paths:
+1. **Keep post-upgrade schedule data while rolling back code:**
+   - **Before** starting the previous container image, roll the database schema back down to version `16` (using the new release's down migrations — this preserves `users`, `partner_id`, `blocks`, `tasks`, templates, reviews, and targets):
+     ```bash
+     psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < migrations/000018_demo_mode.down.sql
+     psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < migrations/000017_account_security.down.sql
+     psql "$DATABASE_URL" -c "UPDATE schema_migrations SET version = 16, dirty = false; DELETE FROM sessions;"
+     ```
+   - For any user whose `users.password_hash` now starts with `$argon2id$`, replace it with a valid `$2a$10$...` bcrypt hash (so the previous binary can verify logins), and ensure `AUTH_PASSWORD_HASH` is set if reverting to an unprovisioned legacy owner.
+   - Start the previous container image tag (e.g., `sudo ~/cadence/run.sh <previous-tag>`).
+2. **Full state rollback:**
+   - Restore the pre-upgrade database backup (`gunzip -c backups/<pre-upgrade>.sql.gz | psql "$DATABASE_URL"`) and redeploy the previous image tag (`sudo ~/cadence/run.sh <previous-tag>`).
 
-Ensure `scripts/backup.sh` is executable:
-```bash
-chmod +x scripts/backup.sh
-```
+### Post-Deploy Smoke Tests
 
-Run a backup with `DATABASE_URL` set:
-```bash
-DATABASE_URL="postgres://cadence:cadence@localhost:5432/cadence?sslmode=disable" make backup
-```
-The script writes compressed dumps to `backups/cadence-YYYYmmdd-HHMMSS.sql.gz` and automatically keeps only the newest 14 backups.
-
-### Automated Backups (Cron)
-To run automated daily backups at 03:00 AM, add a cron job:
-```cron
-0 3 * * * cd /path/to/cadence && DATABASE_URL="postgres://..." ./scripts/backup.sh >> /var/log/cadence-backup.log 2>&1
-```
+1. **Health check:** `curl -fs https://<host>/healthz` returns `{"ok":true}`.
+2. **Auth & CSRF:** `GET /api/auth/csrf` returns `csrf_token`; `POST /api/auth/login` without `X-CSRF-Token` returns `403`.
+3. **Private mode:** Sign in, verify `GET /api/auth/me` returns your user, update a setting or block, verify reload keeps state, and test client IP rate limiting (`6` failed login attempts → `429` on your IP only).
+4. **Demo mode:** Open `/login`, confirm **Try Demo** enters in one click, verify Today/Week/Review and Partner Maya view render, verify **Reset demo** works, and verify `POST /api/push/test` and `POST /api/auth/password` return `403 DEMO_RESTRICTED`.
 
 ---
 
-## 6. Install on your phone
-
-Cadence is a web app that installs like a native one (icon on the home screen, full screen, opens offline).
+## 5. Install on Mobile (PWA)
 
 - **Android (Chrome):** open your Cadence URL → menu (⋮) → **Install app**.
-- **iPhone (Safari):** open your Cadence URL → Share → **Add to Home Screen**. Notifications on iPhone require iOS 16.4+ and only work from the home-screen app.
-
-Installed apps update themselves: every deploy is picked up the next time the app is opened online.
+- **iPhone (Safari):** open your Cadence URL → Share → **Add to Home Screen** (notifications require iOS 16.4+ from the home-screen app).
