@@ -4,6 +4,7 @@ const isProd = process.env.NODE_ENV === 'production';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  turbopack: { root: __dirname },
   trailingSlash: false,
   images: {
     unoptimized: true,

@@ -17,3 +17,5 @@ frontend/.next
 frontend/out
 frontend/*.tsbuildinfo
 web
+node_modules
+.neon

@@ -32,6 +32,23 @@ To reset a forgotten password from the server (atomically revokes all active ses
 docker compose exec app /app/cadence passwd -username yourname
 ```
 
+### Running the interviewer demo locally with Neon
+
+Use a dedicated empty Neon database for the public demo. The server runs migrations on startup, so the local launcher uses the direct TLS connection from `DATABASE_URL_UNPOOLED` with Go's existing pgx pool. The private Compose `.env` stays separate.
+
+After linking the intended project and branch with the Neon CLI, check the target in `.neon`. From the repository root with Node 24+ and Go installed, run
+
+```sh
+npm ci
+npm --prefix frontend ci
+neon deploy
+npm run build
+npm run demo:init
+npm start
+```
+
+Run `npm run demo:init` only once on the empty demo database. On subsequent starts use `npm start`. Visit http://127.0.0.1:8080/login and select **Try Demo**. The CLI writes credentials to the ignored root `.env.local`. Keep that file out of the frontend and never commit it. These commands run Cadence locally against Neon. Render deployment is separate.
+
 ### Local Demo Mode
 
 Run an isolated local demo on a separate empty database:
