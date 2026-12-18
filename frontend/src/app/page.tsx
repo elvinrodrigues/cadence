@@ -85,7 +85,7 @@ function TodayViewReady({
   const router = useRouter();
   const { categories, settings, debt, overdueTasks, now, isDesktop, refreshDebt } =
     useAppData();
-  const { partner, view, isPartnerView, partnerLabel, setView } = useView();
+  const { partner, view, isPartnerView, isDemo, partnerLabel, setView } = useView();
   const { showToast } = useToast();
   const { openModal, closeModal } = useModal();
 
@@ -940,7 +940,7 @@ function TodayViewReady({
           />
         </div>
 
-        {!isPartnerView ? (
+        {!isPartnerView && !isDemo ? (
           <div className="area-reminder" id="reminder-prompt-wrapper">
             {devicesBroken ? <RemindersBrokenCard /> : null}
             <ReminderPromptCard />

@@ -391,9 +391,9 @@ button.stat:hover { background: var(--surface-3); }
 
 .bcard.is-current { border: 1.5px solid var(--accent); }
 .bcard.is-current .bcard-badge.now { color: var(--accent-text); }
-.bcard.is-debt { background: var(--danger-bg); border-color: var(--danger-border); }
+.bcard.is-debt { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); border-color: var(--danger-border); }
 .bcard.is-debt .bcard-title, .bcard.is-debt .bcard-badge { color: var(--danger-text); }
-.bcard.is-done, .bcard.is-skipped, .bcard.is-partial { background: transparent; }
+.bcard.is-done, .bcard.is-skipped, .bcard.is-partial { background: var(--bg); }
 .bcard.is-done .bcard-title { color: var(--text-2); text-decoration: line-through; text-decoration-color: var(--text-3); }
 .bcard.is-skipped .bcard-title { color: var(--text-3); text-decoration: line-through; }
 .bcard.is-done .bcard-badge { color: var(--success-text); }
@@ -434,11 +434,12 @@ button.stat:hover { background: var(--surface-3); }
   padding-right: 6px; font-variant-numeric: tabular-nums;
 }
 .tg-lane { position: absolute; top: 0; bottom: 0; left: 56px; right: 0; }
-.tg-block { position: absolute; overflow: hidden; display: flex; flex-direction: column; }
+.tg-block { position: absolute; z-index: 3; overflow: hidden; display: flex; flex-direction: column; }
 .tg-block.bcard { padding: 6px 10px; }
 .tg-block .bcard-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tg-block.is-short:not(.is-open) .bcard-meta, .tg-block.is-short:not(.is-open) .bcard-progress { display: none; }
-.tg-block:not(.is-open):not(.is-roomy) .bcard-actions { display: none; }
+.tg-block:not(.is-open):not(.is-roomy) .bcard-actions,
+.tg-block:not(.is-open):not(.is-roomy) .bcard-actual { display: none; }
 .tg-block .bcard-actions { margin-top: auto; padding-top: 6px; }
 .tg-block.is-open { z-index: 5; overflow: visible; height: auto !important; min-height: var(--min-h, 0); box-shadow: var(--shadow-pop); background: var(--surface); }
 .tg-block.is-debt.is-open { background: color-mix(in srgb, var(--danger-bg) 100%, var(--surface)); }
@@ -913,16 +914,17 @@ button.nav-item {
 .tl-untracked {
   width: 100%;
   text-align: left;
-  border: 1px dashed var(--text-3);
+  border: 1px dashed var(--border-strong);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--warning) 7%, transparent);
+  background: transparent;
   padding: 9px 12px;
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--text-3);
   cursor: pointer;
 }
 .tl-untracked:hover {
   border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 6%, transparent);
   color: var(--warning-text);
 }
 
@@ -930,13 +932,13 @@ button.nav-item {
   position: absolute;
   left: 0;
   right: 0;
-  border: 1px dashed var(--text-3);
+  border: 1px dashed var(--border-strong);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--warning) 7%, transparent);
+  background: transparent;
   padding: 6px 10px;
   text-align: left;
   font-size: 12px;
-  color: var(--text-2);
+  color: var(--text-3);
   cursor: pointer;
   display: flex;
   align-items: flex-start;
@@ -954,6 +956,7 @@ button.nav-item {
 .tg-untracked:hover,
 .tg-untracked:focus-visible {
   border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 6%, transparent);
   color: var(--warning-text);
   outline: none;
 }
@@ -1344,6 +1347,13 @@ button.nav-item {
 .today-chips-row:empty {
   display: none;
 }
+.countdown-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 14px;
+}
 .today-chips-row .partner-now-chip,
 .today-chips-row .countdown-chips {
   margin-bottom: 0;
@@ -1353,8 +1363,8 @@ button.nav-item {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 30px;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 11px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);

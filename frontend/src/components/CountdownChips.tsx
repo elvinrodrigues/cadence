@@ -40,16 +40,7 @@ export function CountdownChips({
   if (upcoming.length === 0) return null;
 
   return (
-    <div
-      className="countdown-chips"
-      style={{
-        display: 'inline-flex',
-        flexWrap: 'wrap',
-        gap: '6px',
-        alignItems: 'center',
-        marginBottom: '14px',
-      }}
-    >
+    <div className="countdown-chips">
       {upcoming.map((d) => {
         const urgent = isUrgent(d, today);
         const label = `${d.title} · ${countdownLabel(d.date, today)}`;

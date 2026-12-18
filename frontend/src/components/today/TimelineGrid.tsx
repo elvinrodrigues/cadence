@@ -95,11 +95,11 @@ export function TimelineGrid({
     return startHour * 60 + ((clientY - rect.top) / hourH) * 60;
   };
 
-  // Visual untracked gaps in elapsed window (minGap 15) — split around skipped cards so boxes never overlap.
+  // Visual untracked gaps in elapsed window (minGap 30) — split around skipped cards without cramped micro-slivers.
   const elapsed = elapsedAwakeWindow(viewDate, currentDate, nowMin, settings);
   const untracked =
     !readOnly && elapsed && elapsed.end > elapsed.start
-      ? visualUntrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 15)
+      ? visualUntrackedGaps(viewDate, sortedBlocks, elapsed.start, elapsed.end, 30)
       : [];
 
   // Future free slots - none in readOnly

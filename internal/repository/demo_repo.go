@@ -598,6 +598,23 @@ func seedDemoPair(ctx context.Context, tx pgx.Tx, visitorID, partnerID int64, su
 				return err
 			}
 		}
+
+		if nowIST.Hour() >= 14 {
+			midS, midE := minToday(11, 15).UTC(), minToday(12, 45).UTC()
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO blocks (user_id, title, category_id, start_at, end_at, actual_start_at, actual_end_at, status, kind)
+				VALUES ($1, 'CS Fundamentals: OS Virtual Memory', $2, $3, $4, $3, $4, 'done', 'planned')
+			`, visitorID, vCats["CS fundamentals"], midS, midE); err != nil {
+				return err
+			}
+			lunchS, lunchE := minToday(13, 0).UTC(), minToday(13, 45).UTC()
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO blocks (user_id, title, category_id, start_at, end_at, status, kind)
+				VALUES ($1, 'Lunch & Walk', $2, $3, $4, 'done', 'logged')
+			`, visitorID, vCats["Meals"], lunchS, lunchE); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Upcoming planned blocks later today (always > nowIST, before 23:15 IST).
