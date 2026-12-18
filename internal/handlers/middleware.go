@@ -1,26 +1,41 @@
 package handlers
 
 import (
+	"crypto/subtle"
 	"log"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"cadence/internal/auth"
+	"cadence/internal/config"
 	"cadence/internal/repository"
+)
+
+const (
+	CSRFCookieName = "cadence_csrf"
+	CSRFHeaderName = "X-CSRF-Token"
+	ActorHeader    = "X-Cadence-Actor"
+	SessionRotate  = 24 * time.Hour
 )
 
 type Middleware struct {
 	sessionRepo *repository.SessionRepository
 	userRepo    *repository.UserRepository
+	cfg         *config.Config
 }
 
-func NewMiddleware(sessionRepo *repository.SessionRepository, userRepo *repository.UserRepository) *Middleware {
-	return &Middleware{sessionRepo: sessionRepo, userRepo: userRepo}
+func NewMiddleware(sessionRepo *repository.SessionRepository, userRepo *repository.UserRepository, cfg *config.Config) *Middleware {
+	if cfg == nil {
+		cfg = &config.Config{AppEnv: "development", PublicURL: "https://localhost"}
+	}
+	return &Middleware{sessionRepo: sessionRepo, userRepo: userRepo, cfg: cfg}
 }
 
 // partnerReadable lists the reads a partner may make with ?as=partner. Everything else
-// (all writes, templates, devices, debt, account info) stays private to its owner.
+// (all writes, templates, devices, debt, account info, partner management) stays private to its owner.
 var partnerReadable = map[string]bool{
 	"/api/blocks":          true,
 	"/api/blocks/week":     true,
@@ -67,14 +82,22 @@ func isPartnerReadable(method, path string) bool {
 	return false
 }
 
-// RequireAuth enforces valid session authentication on protected routes.
-// Authentication is required ONLY for paths starting with /api/, except /api/auth/login.
+func isPublicAPIPath(method, path string) bool {
+	if path == "/api/auth/csrf" && method == http.MethodGet {
+		return true
+	}
+	if path == "/api/auth/login" || path == "/api/auth/register" || path == "/api/auth/invite/check" || path == "/api/auth/logout" || path == "/api/auth/demo" {
+		return method == http.MethodPost
+	}
+	return false
+}
+
+// RequireAuth enforces valid session authentication on protected /api/ routes.
 func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 
-		// Public endpoints: non-API paths and /api/auth/login
-		if !strings.HasPrefix(path, "/api/") || path == "/api/auth/login" {
+		if !strings.HasPrefix(path, "/api/") || isPublicAPIPath(r.Method, path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -86,7 +109,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 		}
 
 		tokenHash := repository.HashToken(cookie.Value)
-		userID, valid, err := m.sessionRepo.Validate(r.Context(), tokenHash)
+		info, valid, err := m.sessionRepo.ValidateSession(r.Context(), tokenHash)
 		if err != nil {
 			log.Printf("session validation error: %v", err)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "session check failed; try again"})
@@ -97,13 +120,47 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx := auth.WithUserID(r.Context(), userID)
+		// Guard offline queue replays and multi-tab races against executing under a different account.
+		if actor := strings.TrimSpace(r.Header.Get(ActorHeader)); actor != "" {
+			actorID, err := strconv.ParseInt(actor, 10, 64)
+			if err != nil || actorID != info.UserID {
+				writeJSON(w, http.StatusConflict, map[string]string{
+					"error": "signed-in account changed; please reload",
+					"code":  "ACCOUNT_MISMATCH",
+				})
+				return
+			}
+		}
+
+		// Rotate active session tokens periodically, leaving a 30s grace window on prev_token_hash
+		// for concurrent requests already in flight.
+		if !info.UsedPrevious && time.Since(info.RotatedAt) >= SessionRotate {
+			if newRaw, err := randomHexToken(32); err == nil {
+				newHash := repository.HashToken(newRaw)
+				nextExp := time.Now().UTC().Truncate(time.Second).Add(SessionDuration)
+				if info.IsDemo && info.DemoExpiresAt != nil {
+					nextExp = info.DemoExpiresAt.UTC().Truncate(time.Second)
+				}
+				if rotated, err := m.sessionRepo.RotateAt(r.Context(), tokenHash, newHash, nextExp); err == nil && rotated {
+					tokenHash = newHash
+					setSessionCookieAt(w, m.cfg, newRaw, nextExp)
+					if csrfCookie, cErr := r.Cookie(CSRFCookieName); cErr == nil && csrfCookie.Value != "" {
+						setCSRFCookieAt(w, m.cfg, csrfCookie.Value, nextExp)
+					}
+				}
+			}
+		}
+
+		ctx := auth.WithUserID(r.Context(), info.UserID)
+		ctx = auth.WithSessionSecurity(ctx, tokenHash, info.CSRFTokenHash)
+		ctx = auth.WithDemo(ctx, info.IsDemo)
+
 		if r.URL.Query().Get("as") == "partner" {
 			if !isPartnerReadable(r.Method, path) && !isPartnerWritable(r.Method, path) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "your partner's data is read-only", "code": "PARTNER_READ_ONLY"})
 				return
 			}
-			u, err := m.userRepo.GetByID(r.Context(), userID)
+			u, err := m.userRepo.GetByID(r.Context(), info.UserID)
 			if err != nil {
 				log.Printf("partner lookup error: %v", err)
 				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "session check failed; try again"})
@@ -113,14 +170,128 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "no partner linked", "code": "NO_PARTNER"})
 				return
 			}
-			ctx = auth.WithPartnerView(r.Context(), userID, *u.PartnerID)
+			ctx = auth.WithPartnerView(ctx, info.UserID, *u.PartnerID)
 		}
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
+// RequireCSRF enforces cross-site request forgery checks on mutating /api/ requests,
+// including login, registration, and logout.
+func (m *Middleware) RequireCSRF(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		if sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); sfs != "" {
+			if sfs != "same-origin" && sfs != "none" {
+				writeJSON(w, http.StatusForbidden, map[string]string{
+					"error": "cross-site request blocked",
+					"code":  "CSRF_FAILED",
+				})
+				return
+			}
+		}
+
+		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+			if !originAllowed(origin, r, m.cfg) {
+				writeJSON(w, http.StatusForbidden, map[string]string{
+					"error": "cross-origin request blocked",
+					"code":  "CSRF_FAILED",
+				})
+				return
+			}
+		}
+
+		csrfCookie, err := r.Cookie(CSRFCookieName)
+		csrfHeader := strings.TrimSpace(r.Header.Get(CSRFHeaderName))
+		if err != nil || csrfCookie.Value == "" || csrfHeader == "" {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": "missing CSRF token",
+				"code":  "CSRF_FAILED",
+			})
+			return
+		}
+
+		if subtle.ConstantTimeCompare([]byte(csrfCookie.Value), []byte(csrfHeader)) != 1 {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": "invalid CSRF token",
+				"code":  "CSRF_FAILED",
+			})
+			return
+		}
+
+		// For authenticated sessions with a stored CSRF hash, bind the token to the server session.
+		if sessionCSRFHash := auth.SessionCSRFHash(r.Context()); sessionCSRFHash != "" {
+			headerHash := repository.HashToken(csrfHeader)
+			if subtle.ConstantTimeCompare([]byte(headerHash), []byte(sessionCSRFHash)) != 1 {
+				writeJSON(w, http.StatusForbidden, map[string]string{
+					"error": "session CSRF token mismatch",
+					"code":  "CSRF_FAILED",
+				})
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func originAllowed(origin string, r *http.Request, cfg *config.Config) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+
+	if cfg != nil && cfg.PublicURL != "" {
+		if pub, err := url.Parse(cfg.PublicURL); err == nil && pub.Host != "" {
+			if strings.EqualFold(u.Host, pub.Host) && strings.EqualFold(u.Scheme, pub.Scheme) {
+				return true
+			}
+		}
+	}
+
+	host := r.Host
+	if cfg != nil && cfg.TrustedProxy {
+		if xfHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfHost != "" {
+			host = strings.TrimSpace(strings.Split(xfHost, ",")[0])
+		}
+	}
+	if host != "" && strings.EqualFold(u.Host, host) {
+		return true
+	}
+
+	if cfg != nil && cfg.IsDev() && isLoopbackHost(u.Hostname()) && isLoopbackHost(hostOnly(host)) {
+		return true
+	}
+
+	return false
+}
+
+func isLoopbackHost(h string) bool {
+	return h == "localhost" || h == "127.0.0.1" || h == "::1"
+}
+
+func hostOnly(hostport string) string {
+	if h, _, ok := strings.Cut(hostport, ":"); ok {
+		return h
+	}
+	return hostport
+}
+
 func (m *Middleware) unauthorized(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(SessionCookieName); err == nil && cookie.Value != "" {
+		clearAuthCookies(w, m.cfg)
+	}
 	writeJSON(w, http.StatusUnauthorized, map[string]string{
 		"error": "unauthorized",
 	})

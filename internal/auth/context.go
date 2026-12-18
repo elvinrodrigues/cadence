@@ -37,3 +37,36 @@ func ViewerID(ctx context.Context) int64 {
 	}
 	return UserID(ctx)
 }
+
+type sessionCSRFKey struct{}
+type sessionTokenKey struct{}
+type demoKey struct{}
+
+// WithSessionSecurity attaches the active session's token hash and CSRF token hash to the context.
+func WithSessionSecurity(ctx context.Context, tokenHash, csrfHash string) context.Context {
+	ctx = context.WithValue(ctx, sessionTokenKey{}, tokenHash)
+	return context.WithValue(ctx, sessionCSRFKey{}, csrfHash)
+}
+
+// SessionTokenHash returns the current session's SHA-256 token hash, if attached.
+func SessionTokenHash(ctx context.Context) string {
+	h, _ := ctx.Value(sessionTokenKey{}).(string)
+	return h
+}
+
+// SessionCSRFHash returns the active session's SHA-256 CSRF token hash, if attached.
+func SessionCSRFHash(ctx context.Context) string {
+	h, _ := ctx.Value(sessionCSRFKey{}).(string)
+	return h
+}
+
+// WithDemo marks whether the active session belongs to a temporary demo account.
+func WithDemo(ctx context.Context, isDemo bool) context.Context {
+	return context.WithValue(ctx, demoKey{}, isDemo)
+}
+
+// IsDemo reports whether the active request is running inside a demo visitor session.
+func IsDemo(ctx context.Context) bool {
+	v, _ := ctx.Value(demoKey{}).(bool)
+	return v
+}

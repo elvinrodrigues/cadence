@@ -66,25 +66,32 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestRequireAuthPathRules(t *testing.T) {
-	mw := NewMiddleware(nil, nil)
+	mw := NewMiddleware(nil, nil, nil)
 	dummyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 	handler := mw.RequireAuth(dummyHandler)
 
-	publicPaths := []string{
-		"/week",
-		"/_next/static/x.js",
-		"/healthz",
-		"/api/auth/login",
+	publicPaths := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/week"},
+		{http.MethodGet, "/_next/static/x.js"},
+		{http.MethodGet, "/healthz"},
+		{http.MethodGet, "/api/auth/csrf"},
+		{http.MethodPost, "/api/auth/login"},
+		{http.MethodPost, "/api/auth/register"},
+		{http.MethodPost, "/api/auth/invite/check"},
+		{http.MethodPost, "/api/auth/logout"},
 	}
 
-	for _, path := range publicPaths {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+	for _, p := range publicPaths {
+		req := httptest.NewRequest(p.method, p.path, nil)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Errorf("expected path %s to pass through without cookie, got %d", path, rec.Code)
+			t.Errorf("expected path %s %s to pass through without cookie, got %d", p.method, p.path, rec.Code)
 		}
 	}
 
@@ -94,6 +101,66 @@ func TestRequireAuthPathRules(t *testing.T) {
 	handler.ServeHTTP(rec, protectedReq)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("expected 401 for /api/blocks without cookie, got %d", rec.Code)
+	}
+}
+
+func TestRequireCSRF(t *testing.T) {
+	mw := NewMiddleware(nil, nil, nil)
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := mw.RequireCSRF(okHandler)
+
+	// GET passes without CSRF token
+	req := httptest.NewRequest(http.MethodGet, "/api/blocks", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET should pass CSRF, got %d", rr.Code)
+	}
+
+	// Login POST without CSRF fails
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{}`))
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for login without CSRF, got %d", rr.Code)
+	}
+
+	// Cross-site Sec-Fetch-Site fails even with matching double-submit tokens
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{}`))
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.AddCookie(&http.Cookie{Name: CSRFCookieName, Value: "abc"})
+	req.Header.Set(CSRFHeaderName, "abc")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-site Sec-Fetch-Site, got %d", rr.Code)
+	}
+
+	// Cross-origin Origin header fails
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/register", strings.NewReader(`{}`))
+	req.Host = "cadence.example.com"
+	req.Header.Set("Origin", "https://evil.example.com")
+	req.AddCookie(&http.Cookie{Name: CSRFCookieName, Value: "abc"})
+	req.Header.Set(CSRFHeaderName, "abc")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for mismatched Origin, got %d", rr.Code)
+	}
+
+	// Same-origin with matching token passes
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{}`))
+	req.Host = "localhost:8080"
+	req.Header.Set("Origin", "http://localhost:8080")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.AddCookie(&http.Cookie{Name: CSRFCookieName, Value: "abc"})
+	req.Header.Set(CSRFHeaderName, "abc")
+	rr = httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid same-origin CSRF, got %d", rr.Code)
 	}
 }
 

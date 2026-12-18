@@ -11,6 +11,7 @@ import (
 func New(
 	cfg *config.Config,
 	authH *handlers.AuthHandler,
+	partnerH *handlers.PartnerHandler,
 	catH *handlers.CategoryHandler,
 	blockH *handlers.BlockHandler,
 	templateH *handlers.TemplateHandler,
@@ -28,10 +29,29 @@ func New(
 ) http.Handler {
 	mux := http.NewServeMux()
 
-	// Public / Auth endpoints
+	// Public / Auth & Account endpoints
+	mux.HandleFunc("GET /api/auth/csrf", authH.CSRF)
 	mux.HandleFunc("POST /api/auth/login", authH.Login)
+	mux.HandleFunc("POST /api/auth/demo", authH.StartDemo)
+	mux.HandleFunc("POST /api/auth/demo/reset", authH.ResetDemo)
+	mux.HandleFunc("POST /api/auth/invite/check", authH.CheckInvite)
+	mux.HandleFunc("POST /api/auth/register", authH.Register)
 	mux.HandleFunc("POST /api/auth/logout", authH.Logout)
+	mux.HandleFunc("POST /api/auth/logout-all", authH.LogoutAll)
 	mux.HandleFunc("GET /api/auth/me", authH.Me)
+	mux.HandleFunc("PATCH /api/auth/account", authH.UpdateAccount)
+	mux.HandleFunc("POST /api/auth/password", authH.ChangePassword)
+
+	// Partner management endpoints (owner-only; excluded from ?as=partner)
+	if partnerH != nil {
+		mux.HandleFunc("GET /api/partner", partnerH.Get)
+		mux.HandleFunc("POST /api/partner/invitations", partnerH.CreateInvite)
+		mux.HandleFunc("DELETE /api/partner/invitations/{id}", partnerH.RevokeInvite)
+		mux.HandleFunc("POST /api/partner/invitations/inspect", partnerH.InspectInvite)
+		mux.HandleFunc("POST /api/partner/invitations/accept", partnerH.AcceptInvite)
+		mux.HandleFunc("POST /api/partner/invitations/decline", partnerH.DeclineInvite)
+		mux.HandleFunc("POST /api/partner/disconnect", partnerH.Disconnect)
+	}
 
 	// Category endpoints
 	mux.HandleFunc("GET /api/categories", catH.List)
@@ -116,10 +136,12 @@ func New(
 	// Static site
 	mux.Handle("GET /", newStaticSite(webDir))
 
-	// Middleware wrapping
-	mw := handlers.NewMiddleware(sessionRepo, userRepo)
+	// Middleware wrapping:
+	// RequestLogger -> SecurityHeaders -> RequireJSON -> RequireAuth -> RequireCSRF -> mux
+	mw := handlers.NewMiddleware(sessionRepo, userRepo, cfg)
 
 	var handler http.Handler = mux
+	handler = mw.RequireCSRF(handler)
 	handler = mw.RequireAuth(handler)
 	handler = handlers.RequireJSON(handler)
 	handler = handlers.SecurityHeaders(handler)

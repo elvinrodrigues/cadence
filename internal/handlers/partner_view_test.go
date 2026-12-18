@@ -80,7 +80,7 @@ func TestPartnerView(t *testing.T) {
 	mux.HandleFunc("PUT /api/blocks/{id}/reaction", reactionH.Set)
 	mux.HandleFunc("DELETE /api/blocks/{id}/reaction", reactionH.Delete)
 	mux.HandleFunc("PUT /api/blocks/{id}", blockH.Update)
-	app := handlers.NewMiddleware(sessions, users).RequireAuth(mux)
+	app := handlers.NewMiddleware(sessions, users, nil).RequireAuth(mux)
 
 	cookieFor := func(uid int64) *http.Cookie {
 		raw := fmt.Sprintf("token-for-%d", uid)

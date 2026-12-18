@@ -57,6 +57,10 @@ func (h *PushHandler) Status(w http.ResponseWriter, r *http.Request) {
 
 // Subscribe handles POST /api/push/subscriptions with a browser PushSubscription JSON.
 func (h *PushHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
+	if auth.IsDemo(r.Context()) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "push notification delivery is disabled in demo mode", "code": "DEMO_RESTRICTED"})
+		return
+	}
 	var b subscriptionBody
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&b); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -81,6 +85,10 @@ func (h *PushHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 
 // Unsubscribe handles DELETE /api/push/subscriptions with {"endpoint": "..."}.
 func (h *PushHandler) Unsubscribe(w http.ResponseWriter, r *http.Request) {
+	if auth.IsDemo(r.Context()) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "push notification delivery is disabled in demo mode", "code": "DEMO_RESTRICTED"})
+		return
+	}
 	var b subscriptionBody
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&b); err != nil || b.Endpoint == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "endpoint is required"})
@@ -95,6 +103,10 @@ func (h *PushHandler) Unsubscribe(w http.ResponseWriter, r *http.Request) {
 
 // Test handles POST /api/push/test: sends a test notification to every registered device.
 func (h *PushHandler) Test(w http.ResponseWriter, r *http.Request) {
+	if auth.IsDemo(r.Context()) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "push notification delivery is disabled in demo mode", "code": "DEMO_RESTRICTED"})
+		return
+	}
 	subs, err := h.repo.Subscriptions(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load subscriptions"})
@@ -183,6 +195,10 @@ func (h *PushHandler) Devices(w http.ResponseWriter, r *http.Request) {
 
 // DeleteDevice handles DELETE /api/push/devices/{id}: stop sending reminders to one of your devices.
 func (h *PushHandler) DeleteDevice(w http.ResponseWriter, r *http.Request) {
+	if auth.IsDemo(r.Context()) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "push notification delivery is disabled in demo mode", "code": "DEMO_RESTRICTED"})
+		return
+	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid device id"})
