@@ -162,7 +162,7 @@ func TestWeekEndpointMidWeekDateAlignment(t *testing.T) {
 	}
 }
 
-func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
+func TestBlockDeleteNearAndFutureEndpoint(t *testing.T) {
 	pool, cleanup := setupBlocksTestDB(t)
 	if pool == nil {
 		return
@@ -186,29 +186,19 @@ func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
 		t.Fatalf("failed creating near block: %v", err)
 	}
 
-	// Age it past the delete grace window so the 24h rule applies.
+	// Exercise an existing block.
 	if _, err := pool.Exec(ctx, `UPDATE blocks SET created_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, nearBlock.ID); err != nil {
 		t.Fatalf("failed ageing block: %v", err)
 	}
 
-	// Try deleting it via DELETE /api/blocks/{id} -> Expect 409 Conflict
 	reqNear := asOwner(httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", nearBlock.ID), nil))
 	reqNear.SetPathValue("id", fmt.Sprintf("%d", nearBlock.ID))
 	rrNear := httptest.NewRecorder()
 	blockHandler.Delete(rrNear, reqNear)
 
-	if rrNear.Code != http.StatusConflict {
-		t.Fatalf("expected 409 Conflict when deleting block within 24h, got %d: %s", rrNear.Code, rrNear.Body.String())
+	if rrNear.Code != http.StatusOK {
+		t.Fatalf("delete failed: %d", rrNear.Code)
 	}
-
-	var errResp map[string]string
-	if err := json.NewDecoder(rrNear.Body).Decode(&errResp); err != nil {
-		t.Fatalf("failed decoding 409 response: %v", err)
-	}
-	if errResp["code"] != "CANNOT_DELETE_NEAR_OR_PAST" {
-		t.Errorf("expected code CANNOT_DELETE_NEAR_OR_PAST, got %q", errResp["code"])
-	}
-
 	// 2. Create a block starting in 48 hours (> 24h)
 	futureBlock := &models.Block{
 		Title:   "Far Future Block",
@@ -220,7 +210,6 @@ func TestBlockDelete24HourRuleEndpoint(t *testing.T) {
 		t.Fatalf("failed creating future block: %v", err)
 	}
 
-	// Try deleting it -> Expect 200 OK
 	reqFuture := asOwner(httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/blocks/%d", futureBlock.ID), nil))
 	reqFuture.SetPathValue("id", fmt.Sprintf("%d", futureBlock.ID))
 	rrFuture := httptest.NewRecorder()

@@ -148,7 +148,7 @@ func (r *BlockRepository) Create(ctx context.Context, uid int64, b *models.Block
 }
 
 // Update modifies block details. The kind is immutable. For planned blocks start and end
-// times are immutable here (rescheduling goes through Move so the move limit is enforced);
+// times are immutable here (rescheduling goes through Move so move counts are tracked);
 // logged blocks are records of past time, so their times can be corrected freely.
 func (r *BlockRepository) Update(ctx context.Context, uid int64, b *models.Block) error {
 	now := time.Now().UTC()
@@ -304,13 +304,7 @@ func (r *BlockRepository) Move(ctx context.Context, uid, id int64, newStart, new
 	return r.GetByID(ctx, uid, id)
 }
 
-// DeleteGraceWindow is how long after creating a block by hand it can still be deleted
-// regardless of its start time, so mistakes can be removed.
-const DeleteGraceWindow = 15 * time.Minute
-
-// Delete removes a block by ID and inserts a tombstone in template_skips in ONE atomic transaction.
-// A block whose start_at is within 24h from now or already in the past cannot be hard-deleted,
-// unless it was created by hand within DeleteGraceWindow.
+// Delete removes an owned block at any time and records template skips atomically.
 func (r *BlockRepository) Delete(ctx context.Context, uid, id int64) error {
 	now := time.Now().UTC()
 
@@ -320,34 +314,21 @@ func (r *BlockRepository) Delete(ctx context.Context, uid, id int64) error {
 	}
 	defer tx.Rollback(ctx)
 
-	var startAt, createdAt time.Time
 	var templateID *int64
 	var templateDate *string
 
 	queryCheck := `
-		SELECT start_at, created_at, template_id, template_date::text, kind
+		SELECT template_id, template_date::text
 		FROM blocks
 		WHERE id = $1 AND user_id = $2
 		FOR UPDATE
 	`
-	var kind string
-	err = tx.QueryRow(ctx, queryCheck, id, uid).Scan(&startAt, &createdAt, &templateID, &templateDate, &kind)
+	err = tx.QueryRow(ctx, queryCheck, id, uid).Scan(&templateID, &templateDate)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("failed to check block for deletion: %w", err)
-	}
-
-	// 24-hour boundary rule:
-	// A block whose start_at is within 24h from now or already in the past cannot be hard-deleted.
-	// Logged blocks are records, not plans, so they can always be removed.
-	// Blocks created by hand moments ago are treated as mistakes and can be removed too;
-	// template blocks are created automatically, so they get no grace window.
-	cutoff := now.Add(24 * time.Hour)
-	justCreated := templateID == nil && now.Sub(createdAt) <= DeleteGraceWindow
-	if kind == models.KindPlanned && !startAt.After(cutoff) && !justCreated {
-		return models.ErrCannotDeleteNearOrPastBlock
 	}
 
 	query := `DELETE FROM blocks WHERE id = $1 AND user_id = $2`

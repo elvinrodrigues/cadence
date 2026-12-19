@@ -35,17 +35,16 @@ const (
 )
 
 var (
-	ErrInvalidStatus               = errors.New("invalid block status")
-	ErrInvalidSkip                 = errors.New("invalid skip reason")
-	ErrTimeChangeRequiresMove      = errors.New("start_at and end_at cannot be changed here; use the move endpoint")
-	ErrLoggedBlock                 = errors.New("logged blocks are records of past time; edit or delete them instead")
-	ErrLoggedInFuture              = errors.New("logged time cannot end in the future")
-	ErrInvalidKind                 = errors.New("kind must be planned or logged")
-	ErrNotStarted                  = errors.New("block has not been started")
-	ErrBlockRunning                = errors.New("stop the block before moving it")
-	ErrAnotherRunning              = errors.New("another block is already running; stop it first")
-	ErrInvalidActualTimes          = errors.New("actual end must be after actual start, and neither can be in the future")
-	ErrCannotDeleteNearOrPastBlock = errors.New("blocks starting within 24 hours or in the past cannot be deleted; mark them skipped with a skip reason instead")
+	ErrInvalidStatus          = errors.New("invalid block status")
+	ErrInvalidSkip            = errors.New("invalid skip reason")
+	ErrTimeChangeRequiresMove = errors.New("start_at and end_at cannot be changed here; use the move endpoint")
+	ErrLoggedBlock            = errors.New("logged blocks are records of past time; edit or delete them instead")
+	ErrLoggedInFuture         = errors.New("logged time cannot end in the future")
+	ErrInvalidKind            = errors.New("kind must be planned or logged")
+	ErrNotStarted             = errors.New("block has not been started")
+	ErrBlockRunning           = errors.New("stop the block before moving it")
+	ErrAnotherRunning         = errors.New("another block is already running; stop it first")
+	ErrInvalidActualTimes     = errors.New("actual end must be after actual start, and neither can be in the future")
 )
 
 var ValidStatuses = map[string]bool{

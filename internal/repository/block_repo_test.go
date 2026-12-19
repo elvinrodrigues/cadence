@@ -378,7 +378,7 @@ func TestDeleteBlockAtomicTombstone(t *testing.T) {
 	}
 }
 
-func TestBlockDeletionBoundary24Hours(t *testing.T) {
+func TestBlockDeletionAtAnyTime(t *testing.T) {
 	pool, cleanup := setupIsolatedTestDB(t)
 	if pool == nil {
 		return
@@ -389,7 +389,7 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	repo := repository.NewBlockRepository(pool)
 	now := time.Now().UTC()
 
-	// 1. Past block (start_at = now - 2h) -> Delete must fail with ErrCannotDeleteNearOrPastBlock
+	// 1. Past block (start_at = now - 2h)
 	pastBlock := &models.Block{
 		Title:   "Past Block",
 		StartAt: now.Add(-2 * time.Hour),
@@ -401,11 +401,11 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	}
 	ageBlock(t, pool, pastBlock.ID)
 	err := repo.Delete(ctx, 1, pastBlock.ID)
-	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
-		t.Errorf("expected ErrCannotDeleteNearOrPastBlock for past block, got: %v", err)
+	if err != nil {
+		t.Fatalf("delete failed: %v", err)
 	}
 
-	// 2. Near block within 24 hours (start_at = now + 10h) -> Delete must fail
+	// 2. Near block within 24 hours (start_at = now + 10h)
 	nearBlock := &models.Block{
 		Title:   "Imminent Block",
 		StartAt: now.Add(10 * time.Hour),
@@ -417,11 +417,11 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	}
 	ageBlock(t, pool, nearBlock.ID)
 	err = repo.Delete(ctx, 1, nearBlock.ID)
-	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
-		t.Errorf("expected ErrCannotDeleteNearOrPastBlock for imminent block, got: %v", err)
+	if err != nil {
+		t.Fatalf("delete failed: %v", err)
 	}
 
-	// 3. Exact 24-hour boundary (start_at = now + 24h) -> Delete must fail
+	// 3. Exact 24-hour boundary (start_at = now + 24h)
 	boundaryBlock := &models.Block{
 		Title:   "Boundary Block",
 		StartAt: now.Add(24 * time.Hour),
@@ -433,8 +433,8 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	}
 	ageBlock(t, pool, boundaryBlock.ID)
 	err = repo.Delete(ctx, 1, boundaryBlock.ID)
-	if !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
-		t.Errorf("expected ErrCannotDeleteNearOrPastBlock at 24h boundary, got: %v", err)
+	if err != nil {
+		t.Fatalf("delete failed: %v", err)
 	}
 
 	// 4. Future block beyond 24 hours (start_at = now + 25h) -> Delete must succeed
@@ -458,7 +458,7 @@ func TestBlockDeletionBoundary24Hours(t *testing.T) {
 	}
 }
 
-// ageBlock moves a block's created_at past the delete grace window.
+// ageBlock moves a block's created_at back an hour.
 func ageBlock(t *testing.T, pool *pgxpool.Pool, id int64) {
 	t.Helper()
 	if _, err := pool.Exec(context.Background(),
@@ -467,7 +467,7 @@ func ageBlock(t *testing.T, pool *pgxpool.Pool, id int64) {
 	}
 }
 
-func TestBlockDeleteGraceWindow(t *testing.T) {
+func TestBlockDeleteRecentAndTemplate(t *testing.T) {
 	pool, cleanup := setupIsolatedTestDB(t)
 	if pool == nil {
 		return
@@ -492,7 +492,7 @@ func TestBlockDeleteGraceWindow(t *testing.T) {
 		t.Fatalf("expected freshly created block to be deletable, got: %v", err)
 	}
 
-	// A template block gets no grace window, even when just created.
+	// An upcoming template occurrence can also be deleted.
 	var tplID int64
 	if err := pool.QueryRow(ctx,
 		`INSERT INTO block_templates (user_id, title, weekdays, start_time, end_time) VALUES (1, 'Routine', '{1,2,3,4,5,6,7}', '09:00', '10:00') RETURNING id`,
@@ -506,8 +506,8 @@ func TestBlockDeleteGraceWindow(t *testing.T) {
 	).Scan(&templated); err != nil {
 		t.Fatalf("failed creating template block: %v", err)
 	}
-	if err := repo.Delete(ctx, 1, templated); !errors.Is(err, models.ErrCannotDeleteNearOrPastBlock) {
-		t.Errorf("expected template block to stay protected, got: %v", err)
+	if err := repo.Delete(ctx, 1, templated); err != nil {
+		t.Fatalf("delete failed: %v", err)
 	}
 }
 
@@ -532,7 +532,7 @@ func TestUpdateRejectsTimeChange(t *testing.T) {
 		t.Fatalf("failed to create block: %v", err)
 	}
 
-	// Rescheduling through Update must be refused so the move limit cannot be bypassed.
+	// Rescheduling through Update must be refused so moves are recorded.
 	moved := *b
 	moved.StartAt = now.Add(5 * time.Hour)
 	moved.EndAt = now.Add(6 * time.Hour)

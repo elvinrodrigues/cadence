@@ -9,7 +9,6 @@ import {
 } from '@/lib/today-layout';
 import { dateInKolkata, formatTimeRange } from '@/lib/timezone';
 import { isRunning, elapsedMs, formatClock, actualSummary, canStartBlock } from '@/lib/actual';
-import { canDeleteBlock } from '@/lib/blocks';
 import { SKIP_REASON_LABELS } from '@/components/modals/SkipReasonModal';
 import { Icon } from '@/components/Icon';
 import { ReactionBadges, ReactionPicker } from '@/components/BlockReactions';
@@ -348,21 +347,19 @@ export function BlockCard({
               >
                 <Icon name="edit" size={14} /> Edit
               </button>
-              {canDeleteBlock(block, now) ? (
-                <>
-                  <span className="spacer" />
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    data-action="delete"
-                    title="Delete block"
-                    aria-label="Delete block"
-                    onClick={(e) => handleActionClick(e, 'delete')}
-                  >
-                    <Icon name="trash" size={16} />
-                  </button>
-                </>
-              ) : null}
+                            <>
+                <span className="spacer" />
+                <button
+                  type="button"
+                  className="btn-icon"
+                  data-action="delete"
+                  title="Delete block"
+                  aria-label="Delete block"
+                  onClick={(e) => handleActionClick(e, 'delete')}
+                >
+                  <Icon name="trash" size={16} />
+                </button>
+              </>
             </>
           )}
         </div>

@@ -5,7 +5,6 @@ import { Block } from '@/lib/types';
 import { blockState } from '@/lib/today-layout';
 import { formatTimeKolkata } from '@/lib/timezone';
 import { actualSummary } from '@/lib/actual';
-import { canDeleteBlock } from '@/lib/blocks';
 import { Icon } from '@/components/Icon';
 import { ReactionBadges } from '@/components/BlockReactions';
 
@@ -223,16 +222,14 @@ export function WeekBlock({
               >
                 <Icon name="edit" size={12} /> Edit
               </button>
-              {canDeleteBlock(block, now) ? (
-                <button
-                  type="button"
-                  className="action-btn btn-sm is-danger"
-                  data-action="delete"
-                  onClick={(e) => handleActionClick(e, 'delete')}
-                >
-                  <Icon name="trash" size={12} /> Delete
-                </button>
-              ) : null}
+                            <button
+                type="button"
+                className="action-btn btn-sm is-danger"
+                data-action="delete"
+                onClick={(e) => handleActionClick(e, 'delete')}
+              >
+                <Icon name="trash" size={12} /> Delete
+              </button>
             </>
           )}
         </div>
